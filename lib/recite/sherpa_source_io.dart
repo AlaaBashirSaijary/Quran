@@ -192,14 +192,14 @@ void _work(List<Object> args) {
 
   String decode(Float32List samples) {
     final started = DateTime.now();
-    // Lift a quiet recording to a steady level (up to 10 times).
+    // Lift a quiet recording to a steady level (up to 4 times, so that noise is not lifted into words).
     var peak = 0.0;
     for (final v in samples) {
       final a = v.abs();
       if (a > peak) peak = a;
     }
     if (peak > 0.01 && peak < 0.9) {
-      final gain = math.min(10.0, 0.9 / peak);
+      final gain = math.min(4.0, 0.9 / peak);
       for (var i = 0; i < samples.length; i++) {
         samples[i] *= gain;
       }

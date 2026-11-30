@@ -17,6 +17,7 @@ class Recording {
     required this.title,
     required this.at,
     required this.millis,
+    this.surah,
   });
 
   /// File name inside the recordings folder.
@@ -25,16 +26,21 @@ class Recording {
   final DateTime at;
   final int millis;
 
+  /// The surah that was read while recording, when it was recorded with its
+  /// text in front of the reader.
+  final int? surah;
+
   Duration get length => Duration(milliseconds: millis);
 
   Recording withTitle(String title) =>
-      Recording(file: file, title: title, at: at, millis: millis);
+      Recording(file: file, title: title, at: at, millis: millis, surah: surah);
 
   Map<String, Object> toJson() => {
     'file': file,
     'title': title,
     'at': at.millisecondsSinceEpoch,
     'ms': millis,
+    'surah': ?surah,
   };
 
   factory Recording.fromJson(Map<String, dynamic> j) => Recording(
@@ -42,6 +48,7 @@ class Recording {
     title: j['title'] as String,
     at: DateTime.fromMillisecondsSinceEpoch(j['at'] as int),
     millis: j['ms'] as int,
+    surah: j['surah'] as int?,
   );
 }
 
@@ -193,7 +200,7 @@ class Recordings extends ChangeNotifier {
 
   /// Stops and keeps the recording. Returns it, or null when nothing was
   /// recorded.
-  Future<Recording?> stop() async {
+  Future<Recording?> stop({int? surah, String? title}) async {
     if (!recording) return null;
     _ticker?.cancel();
     final file = _currentFile!;
@@ -210,7 +217,7 @@ class Recordings extends ChangeNotifier {
       return null;
     }
     final at = _startedAt!;
-    final r = Recording(file: file, title: defaultTitle(at), at: at, millis: millis);
+    final r = Recording(file: file, title: title ?? defaultTitle(at), at: at, millis: millis, surah: surah);
     _items = [r, ..._items];
     await _save();
     notifyListeners();

@@ -308,7 +308,7 @@ class _ReciteScreenState extends State<ReciteScreen> {
                   padding: const EdgeInsets.all(16),
                   children: [
                     for (final a in _ayahs) _ayah(a, session, colorScheme),
-                    if (session.pending != null) _MistakeCard(session: session, onResume: () {
+                    if (session.pending != null) _MistakeCard(session: session, phrase: _heard, onResume: () {
                       setState(session.resume);
                       if (!_source.typed) _toggleMic();
                     }),
@@ -426,9 +426,12 @@ class _ReciteScreenState extends State<ReciteScreen> {
 }
 
 class _MistakeCard extends StatelessWidget {
-  const _MistakeCard({required this.session, required this.onResume});
+  const _MistakeCard({required this.session, required this.onResume, this.phrase = ''});
 
   final ReciteSession session;
+
+  /// All that was heard in the phrase, to see what the recogniser made of it.
+  final String phrase;
   final VoidCallback onResume;
 
   @override
@@ -458,6 +461,14 @@ class _MistakeCard extends StatelessWidget {
                     ),
               style: const TextStyle(fontSize: 16, height: 1.7),
             ),
+            if (phrase.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                tr('العبارة التي سمعتُها: «$phrase»', 'The phrase I heard: "$phrase"'),
+                textDirection: TextDirection.rtl,
+                style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.pageNumber),
+              ),
+            ],
             const SizedBox(height: 10),
             FilledButton(
               onPressed: onResume,

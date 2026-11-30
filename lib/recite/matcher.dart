@@ -61,15 +61,24 @@ int _distance(String a, String b) {
   return previous[b.length];
 }
 
-/// Whether the heard word is the expected one. A speech model may mis-spell
-/// a long word by a letter, so those get a little room; short words, where
-/// one letter makes another word, must be exact.
+/// The word without the article. The alef is dropped when words are
+/// normalised, so "ال" has become a lone "ل".
+String _core(String w) => w.length >= 4 && w.startsWith('\u0644') ? w.substring(1) : w;
+
+/// Whether the heard word is the expected one. A speech model may drop the
+/// article, cut the end of a word or mis-spell a letter, so words of four
+/// letters or more get a little room; shorter words, where one letter makes
+/// another word, must be exact.
 bool wordsMatch(String expected, String heard) {
   if (expected == heard) return true;
-  final shortest = expected.length < heard.length ? expected.length : heard.length;
-  if (shortest < 5) return false;
-  final allowed = expected.length >= 9 ? 2 : 1;
-  return _distance(expected, heard) <= allowed;
+  final a = _core(expected);
+  final b = _core(heard);
+  if (a == b) return true;
+  final shortest = a.length < b.length ? a.length : b.length;
+  final longest = a.length > b.length ? a.length : b.length;
+  if (shortest < 3 || longest < 4) return false;
+  final allowed = longest >= 9 ? 2 : 1;
+  return _distance(a, b) <= allowed;
 }
 
 enum MistakeKind {
@@ -266,7 +275,7 @@ class ReciteSession {
       return;
     }
     _candidate = null;
-    if (a.reached == 0 && isFinal && tokens.length >= 2) {
+    if (a.reached == 0 && isFinal && tokens.length >= 3) {
       // Words that fit nothing of the passage.
       pending = ReciteMistake(word: words[_base], heard: tokens.first, kind: MistakeKind.wrong);
       mistakes.add(pending!);

@@ -2684,8 +2684,16 @@ void main() {
     test('a letter off in a long word is allowed, in a short word it is not', () {
       expect(wordsMatch('الرحمن', 'الرحمان'), isTrue);
       expect(wordsMatch('قل', 'كل'), isFalse);
-      expect(wordsMatch('اعوذ', 'اعوز'), isFalse);
+      expect(wordsMatch('عوذ', 'عوز'), isFalse);
       expect(wordsMatch('وسواس', 'وسواش'), isTrue);
+    });
+
+    test('a dropped article or a cut-off end is let through (as the phone heard it)', () {
+      final expected = normalizeArabic('ٱلرَّحۡمَٰنِ');
+      expect(wordsMatch(expected, normalizeArabic('رحم')), isTrue, reason: 'cut-off end and no article');
+      expect(wordsMatch(expected, normalizeArabic('رحمن')), isTrue, reason: 'no article');
+      expect(wordsMatch(expected, normalizeArabic('الرحيم')), isFalse, reason: 'another word');
+      expect(wordsMatch(normalizeArabic('قُلۡ'), normalizeArabic('كل')), isFalse);
     });
 
     test('words that are nothing of the passage stop it', () {
@@ -4219,6 +4227,24 @@ void main() {
       );
       await again.load();
       expect(again.items.single.file, rec.file);
+    });
+
+    test('a recording made with a surah in front of the reader remembers it', () async {
+      final t = await make();
+      await t.r.start();
+      now = now.add(const Duration(seconds: 5));
+      final rec = (await t.r.stop(surah: 114, title: 'تلاوة سورة الناس'))!;
+      expect(rec.surah, 114);
+      expect(rec.title, 'تلاوة سورة الناس');
+      final again = Recordings(
+        t.r.prefs,
+        folder: Future.value('${temp.path}/rec'),
+        recorder: _FakeRecorder(true),
+      );
+      await again.load();
+      expect(again.items.single.surah, 114);
+      await again.rename(again.items.single, 'x');
+      expect(again.items.single.surah, 114, reason: 'renaming keeps the surah');
     });
 
     test('a slip of the finger is not kept', () async {
