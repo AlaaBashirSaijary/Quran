@@ -2392,19 +2392,32 @@ void main() {
         },
       );
       await a.load();
-      expect(a.packFor('waking'), isNull, reason: 'nothing is approved');
-      final link = a.linkFor('waking')!;
+      // Waking has its own approved recording, so it needs no link; the
+      // others, which have none yet, still open the page.
+      expect(a.packFor('waking'), isNotNull);
+      expect(a.linkFor('waking'), isNull);
+      expect(a.packFor('morning'), isNull);
+      final link = a.linkFor('morning')!;
       expect(await a.openLink(link), isTrue);
       expect(opened.single.toString(), link.url);
       expect(a.linkFor('tasabeeh'), isNull);
     });
 
-    test('the bundled catalog lists nothing until permission is given', () async {
+    test('the bundled catalog lists only packs that have written permission', () async {
       TestWidgetsFlutterBinding.ensureInitialized();
       final text = await rootBundle.loadString(azkarAudioAsset);
-      expect(parseAzkarAudio(text), isEmpty);
-      // The pack that waits for permission is there, marked not approved.
-      expect(text, contains('"approved": false'));
+      final packs = parseAzkarAudio(text);
+      expect(packs.map((p) => p.id), ['waking-duraihim']);
+      for (final p in packs) {
+        expect(p.url, startsWith('https://d1.islamhouse.com/'));
+        // The terms of the permission: reader, source and the page link shown.
+        expect(p.reciter, isNotEmpty);
+        expect(p.source, contains('IslamHouse'));
+        expect(p.sourceUrl, 'https://islamhouse.com/ar/audios/263352/');
+        expect(p.license, contains('إذن كتابي'));
+      }
+      // Nothing waits unapproved in the file by accident.
+      expect(text, isNot(contains('"approved": false')));
     });
 
     test('the published catalog wins, is kept for offline, and can withdraw a pack', () async {
