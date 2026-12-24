@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../audio/player_bar.dart';
 import '../../core/index.dart';
+import '../../recite/recite_screens.dart';
 import '../../screens/tafsir_screen.dart';
 import '../../providers/quran.dart';
 import '../../screens/bookmarks_screen.dart';
@@ -96,6 +97,15 @@ class BottomOverlay extends StatelessWidget {
                       context,
                       listen: false,
                     ).hideOverlay();
+                  },
+                ),
+                const VerticalDiv(),
+                IconButton(
+                  tooltip: tr('تسميع الصفحة', 'Recite this page'),
+                  icon: const Icon(Icons.mic_rounded, color: Colors.white),
+                  onPressed: () {
+                    overlay.hideOverlay();
+                    startReciteOfPage(context);
                   },
                 ),
                 const VerticalDiv(),

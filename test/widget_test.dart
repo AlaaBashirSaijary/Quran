@@ -2794,6 +2794,52 @@ void main() {
       expect(find.textContaining('الآية 2، الكلمة 2'), findsOneWidget);
     });
 
+    testWidgets('a page can be recited with the text shown or hidden, and the choice is kept', (tester) async {
+      tester.view.physicalSize = const Size(900, 3000);
+      tester.view.devicePixelRatio = 1.5;
+      addTearDown(tester.view.reset);
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      await tester.runAsync(QuranSearch.load);
+      final first = quran.ayahsOnPage(604).first;
+      final word = first.text.split(' ').first;
+      Future<void> open({bool? reveal}) async {
+        await tester.pumpWidget(
+          ChangeNotifierProvider.value(
+            value: MistakeLog(prefs),
+            child: MaterialApp(home: ReciteScreen(page: 604, initialReveal: reveal)),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+      }
+
+      // Shown: the words are in front of the reciter.
+      await open(reveal: true);
+      expect(find.textContaining(word), findsWidgets);
+      expect(find.textContaining('تسميع صفحة 604'), findsOneWidget);
+      // Hidden: only the ayah numbers, as blank lines to fill in.
+      await tester.tap(find.text('على الغايب'));
+      await tester.pump();
+      expect(find.textContaining(word), findsNothing);
+      expect(find.text('﴿${first.number}﴾'), findsWidgets);
+      // The choice is remembered for the next time.
+      await tester.pump(const Duration(milliseconds: 100));
+      await open();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.textContaining(word), findsNothing);
+      // Reciting the whole page, across its surahs, finishes it.
+      await tester.enterText(
+        find.byType(TextField),
+        [for (final a in quran.ayahsOnPage(604)) a.text].join(' '),
+      );
+      await tester.tap(find.byIcon(Icons.send_rounded));
+      await tester.pump();
+      // The summary is at the end of the list, below the recited ayahs.
+      await tester.scrollUntilVisible(find.textContaining('أتممتَها'), 500, scrollable: find.byType(Scrollable).first);
+      expect(find.textContaining('أتممتَها'), findsOneWidget);
+    });
+
     test('the typed stand-in gives what is submitted as final results', () async {
       final source = TypedSpeechSource();
       final seen = <SpeechResult>[];
