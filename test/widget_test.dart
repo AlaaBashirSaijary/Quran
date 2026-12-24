@@ -37,6 +37,8 @@ import 'package:quranapplication/recite/matcher.dart';
 import 'package:quranapplication/recite/mistake_log.dart';
 import 'package:quranapplication/recite/speech_source.dart';
 import 'package:quranapplication/recite/speech_model.dart';
+import 'package:quranapplication/tajweed/colorizer.dart';
+import 'package:quranapplication/recite/mistake_compare.dart';
 import 'package:quranapplication/recorder/recordings.dart';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:quranapplication/recite/recite_screens.dart';
@@ -1884,7 +1886,21 @@ void main() {
       await tester.tap(find.text('ابدأ خطة'));
       await tester.pumpAndSettle();
       expect(find.textContaining('تنتهي الخطة بعد'), findsOneWidget);
-      await tester.tap(find.text('ابدأ الخطة'));
+      // The plan is only made by holding the button down.
+      expect(find.text('معاينة الخطة'), findsOneWidget);
+      final hold = find.byIcon(Icons.fingerprint_rounded);
+      await tester.ensureVisible(hold);
+      await tester.pump();
+      var finger = await tester.startGesture(tester.getCenter(hold));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(real.hasPlan, isFalse, reason: 'let go too soon');
+      finger = await tester.startGesture(tester.getCenter(hold));
+      await tester.pump(); // the first frame starts the clock
+      await tester.pump(const Duration(milliseconds: 1600));
+      await finger.up();
       await tester.pumpAndSettle();
       expect(real.hasPlan, isTrue);
       expect(find.text('جلسة اليوم'), findsOneWidget);
@@ -2838,6 +2854,35 @@ void main() {
       // The summary is at the end of the list, below the recited ayahs.
       await tester.scrollUntilVisible(find.textContaining('أتممتَها'), 500, scrollable: find.byType(Scrollable).first);
       expect(find.textContaining('أتممتَها'), findsOneWidget);
+    });
+
+    testWidgets('the comparison shows the ayah as expected and as recited', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: MistakeComparison(
+              ayahWords: ['قُلۡ', 'هُوَ', 'ٱللَّهُ', 'أَحَدٌ'],
+              index: 3,
+              heard: 'صمد',
+              skipped: false,
+            ),
+          ),
+        ),
+      );
+      expect(find.text('متوقع'), findsOneWidget);
+      expect(find.text('ما تم تلاوته'), findsOneWidget);
+      // Expected: the right word; recited: the word that was said.
+      expect(find.textContaining('أَحَدٌ'), findsOneWidget);
+      expect(find.textContaining('صمد'), findsOneWidget);
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: MistakeComparison(ayahWords: ['قُلۡ', 'هُوَ'], index: 1, heard: '', skipped: true),
+          ),
+        ),
+      );
+      // A word left out is a gap in the recited line.
+      expect(find.textContaining('﹍'), findsOneWidget);
     });
 
     test('the typed stand-in gives what is submitted as final results', () async {
@@ -3889,6 +3934,41 @@ void main() {
       expect(text, contains('${quran.ayahsOfSurah(81).last.text} ﴿٢٩﴾'));
     });
 
+    testWidgets('tajweed colours split the text by rule without changing it', (tester) async {
+      SharedPreferences.setMockInitialValues({'reader.tajweedColors': true});
+      final prefs = await SharedPreferences.getInstance();
+      final quran = (await tester.runAsync(() async {
+        await AyahRegions.load();
+        return QuranSearch.load();
+      }))!;
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider(create: (_) => RecitationProvider(prefs)),
+            ChangeNotifierProvider(create: (_) => SettingsProvider(prefs)),
+          ],
+          child: const MaterialApp(home: Scaffold(body: QuranTextPage(page: 586))),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final texts = tester.widgetList<RichText>(find.byType(RichText)).map((r) => r.text).toList();
+      // The same words, in the same order.
+      expect(
+        texts.map((t) => t.toPlainText()).join('\n'),
+        contains('${quran.ayahsOfSurah(81).last.text} ﴿٢٩﴾'),
+      );
+      // And some of the pieces carry a rule's colour.
+      final colours = <Color>{};
+      void walk(InlineSpan span) {
+        if (span is TextSpan) {
+          if (span.style?.color != null) colours.add(span.style!.color!);
+          span.children?.forEach(walk);
+        }
+      }
+      texts.forEach(walk);
+      expect(colours.intersection({for (final r in ColorRule.values) tajweedColor(r)}), isNotEmpty);
+    });
+
     testWidgets('double tap zooms the page in and out', (tester) async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
@@ -4335,6 +4415,48 @@ void main() {
       await t.r.delete(t.r.items.single);
       expect(t.r.items, isEmpty);
       expect(File('${temp.path}/rec/${rec.file}').existsSync(), isFalse);
+    });
+  });
+
+  group('Tajweed colours', () {
+    String joined(String text) => tajweedSpans(text).map((s) => s.text).join();
+    ColorRule? ruleOf(String text, String piece) {
+      for (final s in tajweedSpans(text)) {
+        if (s.text.contains(piece)) return s.rule;
+      }
+      return null;
+    }
+
+    test('qalqala is a qalqala letter with a sukun', () {
+      expect(ruleOf('يَدۡخُلُونَ', 'دۡ'), ColorRule.qalqala);
+      // A sukun on another letter is nothing.
+      expect(ruleOf('قُلۡ', 'لۡ'), isNull);
+      // A qalqala letter with a vowel is nothing.
+      expect(ruleOf('دَخَلَ', 'دَ'), isNull);
+    });
+
+    test('ghunna is a noon or meem with a shadda, not any shadda', () {
+      expect(ruleOf('ثُمَّ', 'مَّ'), ColorRule.ghunna);
+      expect(ruleOf('إِنَّ', 'نَّ'), ColorRule.ghunna);
+      expect(ruleOf('ٱللَّهُ', 'لَّ'), isNull);
+    });
+
+    test('iqlab is the small meem, madd is the maddah', () {
+      expect(ruleOf('مِنۢ بَعۡدِ', 'نۢ'), ColorRule.iqlab);
+      expect(ruleOf('جَا\u0653ءَ', 'ا\u0653'), ColorRule.madd);
+    });
+
+    test('a letter keeps its marks in one piece, and nothing is lost in the whole Quran', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final quran = await QuranSearch.load();
+      var coloured = 0;
+      for (var surah = 1; surah <= 114; surah++) {
+        for (final a in quran.ayahsOfSurah(surah)) {
+          expect(joined(a.text), a.text);
+          coloured += tajweedSpans(a.text).where((s) => s.rule != null).length;
+        }
+      }
+      expect(coloured, greaterThan(10000));
     });
   });
 }
