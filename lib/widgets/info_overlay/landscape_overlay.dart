@@ -5,6 +5,7 @@ import 'package:quranapplication/providers/theme_provider.dart';
 import 'package:quranapplication/widgets/custom_container.dart';
 import 'package:provider/provider.dart';
 
+import '../../recite/recite_screens.dart';
 import '../../audio/player_bar.dart';
 import '../../core/index.dart';
 import '../../screens/tafsir_screen.dart';
@@ -61,6 +62,14 @@ class LandscapeOverlay extends StatelessWidget {
                 onPressed: () {
                   startRecitation(context);
                   overlay.hideOverlay();
+                },
+              ),
+              IconButton(
+                tooltip: tr('تسميع الصفحة', 'Recite this page'),
+                icon: const Icon(Icons.mic_rounded, color: Colors.white),
+                onPressed: () {
+                  overlay.hideOverlay();
+                  startReciteOfPage(context);
                 },
               ),
               IconButton(

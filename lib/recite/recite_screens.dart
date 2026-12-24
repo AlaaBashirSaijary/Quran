@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/index.dart';
 import '../quran/quran.dart';
+import '../providers/quran.dart';
 import '../quran/search.dart';
 import '../widgets/surah_number.dart';
 import 'matcher.dart';
@@ -141,13 +143,26 @@ class _ModelCard extends StatelessWidget {
   }
 }
 
-/// Reciting one surah: the words appear as they are recited, and it stops
-/// at a mistake.
-class ReciteScreen extends StatefulWidget {
-  const ReciteScreen({super.key, required this.surah, this.fromAyah = 1, this.source});
+const _revealKey = 'recite.reveal';
 
-  final int surah;
+/// Reciting a surah, or one page of the mushaf: the words are followed as
+/// they are recited, and it stops at a mistake. The text is either in front
+/// of the reciter ("على الحاضر": the words colour as they are said) or
+/// hidden ("على الغايب": they appear only once recited right).
+class ReciteScreen extends StatefulWidget {
+  const ReciteScreen({super.key, this.surah, this.fromAyah = 1, this.page, this.initialReveal, this.source})
+    : assert(surah != null || page != null, 'a surah or a page');
+
+  final int? surah;
   final int fromAyah;
+
+  /// A page of the mushaf to recite (all the ayahs printed on it), in place
+  /// of a surah.
+  final int? page;
+
+  /// Whether to start with the text in front of the reciter. When not given,
+  /// the last choice is used.
+  final bool? initialReveal;
 
   /// What hears the voice. The typed stand-in when not given.
   final SpeechSource? source;
@@ -163,7 +178,7 @@ class _ReciteScreenState extends State<ReciteScreen> {
   ReciteSession? _session;
   List<Ayah> _ayahs = const [];
   int _logged = 0;
-  bool _reveal = false;
+  bool _reveal = true;
   bool _listening = false;
   String _heard = '';
   String? _problem;
@@ -172,9 +187,24 @@ class _ReciteScreenState extends State<ReciteScreen> {
   StreamSubscription<SpeechResult>? _sub;
   StreamSubscription<String>? _notes;
 
+  Future<void> _loadReveal() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (mounted && widget.initialReveal == null) {
+      setState(() => _reveal = prefs.getBool(_revealKey) ?? true);
+    }
+  }
+
+  Future<void> _setReveal(bool value) async {
+    setState(() => _reveal = value);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_revealKey, value);
+  }
+
   @override
   void initState() {
     super.initState();
+    _reveal = widget.initialReveal ?? true;
+    _loadReveal();
     if (!_source.typed) {
       _sub = _source.results.listen(_onResult, onError: (Object e) {
         if (mounted) setState(() => _problem = '$e');
@@ -237,10 +267,14 @@ class _ReciteScreenState extends State<ReciteScreen> {
   }
 
   void _begin(QuranSearch quran) {
-    final all = quran.ayahsOfSurah(widget.surah);
-    _ayahs = [for (final a in all) if (a.number >= widget.fromAyah) a];
+    if (widget.page != null) {
+      _ayahs = quran.ayahsOnPage(widget.page!);
+    } else {
+      _ayahs = [for (final a in quran.ayahsOfSurah(widget.surah!)) if (a.number >= widget.fromAyah) a];
+    }
+    final first = _ayahs.first;
     // The basmala may open a surah that is recited from its start.
-    final basmala = widget.surah == 1 || widget.surah == 9 || widget.fromAyah != 1
+    final basmala = first.surah == 1 || first.surah == 9 || first.number != 1
         ? const <String>[]
         : heardWords(quran.ayahsOfSurah(1).first.text);
     _session = ReciteSession(reciteWords(_ayahs), basmala: basmala);
@@ -261,13 +295,12 @@ class _ReciteScreenState extends State<ReciteScreen> {
     final colorScheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
-        title: Text(tr('تسميع سورة ${getSurahNameArabic(widget.surah)}', 'Recite ${surahNameOf(widget.surah)}')),
+        title: Text(
+          widget.page != null
+              ? tr('تسميع صفحة ${widget.page}', 'Recite page ${widget.page}')
+              : tr('تسميع سورة ${getSurahNameArabic(widget.surah!)}', 'Recite ${surahNameOf(widget.surah!)}'),
+        ),
         actions: [
-          IconButton(
-            tooltip: _reveal ? tr('إخفاء النص', 'Hide the text') : tr('إظهار النص', 'Show the text'),
-            icon: Icon(_reveal ? Icons.visibility_rounded : Icons.visibility_off_rounded),
-            onPressed: () => setState(() => _reveal = !_reveal),
-          ),
           IconButton(
             tooltip: tr('سجل الأخطاء', 'Mistakes'),
             icon: const Icon(Icons.fact_check_rounded),
@@ -289,6 +322,26 @@ class _ReciteScreenState extends State<ReciteScreen> {
           return Column(
             children: [
               LinearProgressIndicator(value: session.words.isEmpty ? 0 : session.recited / session.words.length),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                child: SegmentedButton<bool>(
+                  showSelectedIcon: false,
+                  segments: [
+                    ButtonSegment(
+                      value: true,
+                      icon: const Icon(Icons.visibility_rounded),
+                      label: Text(tr('على الحاضر', 'Text shown')),
+                    ),
+                    ButtonSegment(
+                      value: false,
+                      icon: const Icon(Icons.visibility_off_rounded),
+                      label: Text(tr('على الغايب', 'From memory')),
+                    ),
+                  ],
+                  selected: {_reveal},
+                  onSelectionChanged: (v) => _setReveal(v.first),
+                ),
+              ),
               if (_source.typed)
                 Container(
                   width: double.infinity,
@@ -389,9 +442,9 @@ class _ReciteScreenState extends State<ReciteScreen> {
 
   /// An ayah with the words recited so far, and the stopping word in red.
   Widget _ayah(Ayah ayah, ReciteSession session, ColorScheme colorScheme) {
-    final start = session.words.indexWhere((w) => w.ayah == ayah.number);
+    final start = session.words.indexWhere((w) => w.surah == ayah.surah && w.ayah == ayah.number);
     final spans = <InlineSpan>[];
-    for (var i = start; i < session.words.length && session.words[i].ayah == ayah.number; i++) {
+    for (var i = start; i < session.words.length && session.words[i].surah == ayah.surah && session.words[i].ayah == ayah.number; i++) {
       final word = session.words[i];
       final TextStyle? style;
       if (i < session.position) {
@@ -401,14 +454,49 @@ class _ReciteScreenState extends State<ReciteScreen> {
       } else if (i < _tentative && session.pending == null) {
         style = TextStyle(color: colorScheme.primary.withValues(alpha: 0.55));
       } else if (_reveal) {
-        style = TextStyle(color: colorScheme.pageNumber);
+        // The next word to say stands out, as a finger following the line.
+        style = i == session.position && _listening
+            ? TextStyle(color: colorScheme.gold, fontWeight: FontWeight.bold)
+            : TextStyle(color: colorScheme.pageNumber);
       } else {
         continue;
       }
       spans.add(TextSpan(text: '${word.text} ', style: style));
     }
-    if (spans.isEmpty) return const SizedBox.shrink();
-    return Container(
+    final heading = widget.page != null && ayah.number == 1
+        ? Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(
+              tr('سورة ${getSurahNameArabic(ayah.surah)}', surahNameOf(ayah.surah)),
+              style: TextStyle(fontWeight: FontWeight.bold, color: colorScheme.gold),
+            ),
+          )
+        : null;
+    // Hidden, an ayah is a blank line with its number, to be filled in.
+    if (spans.isEmpty) {
+      return Column(
+        children: [
+          ?heading,
+          Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 14),
+            decoration: BoxDecoration(
+              color: colorScheme.div.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Row(
+              children: [
+                Text('﴿${ayah.number}﴾', style: TextStyle(color: colorScheme.pageNumber)),
+                const SizedBox(width: 12),
+                Expanded(child: Divider(color: colorScheme.div)),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+    spans.add(TextSpan(text: '﴿${ayah.number}﴾', style: TextStyle(color: colorScheme.pageNumber, fontSize: 20)));
+    final card = Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -422,6 +510,7 @@ class _ReciteScreenState extends State<ReciteScreen> {
         style: const TextStyle(fontFamily: AppTheme.secondaryFontFamily, fontSize: 28, height: 2),
       ),
     );
+    return heading == null ? card : Column(children: [heading, card]);
   }
 }
 
@@ -629,4 +718,48 @@ class MistakesScreen extends StatelessWidget {
             ),
     );
   }
+}
+
+/// From the reader: asks how to recite the page being read (text in front of
+/// the reciter, or from memory) and opens the recitation of that page.
+Future<void> startReciteOfPage(BuildContext context) async {
+  final page = Provider.of<Quran>(context, listen: false).currentPage;
+  final model = Provider.of<SpeechModel>(context, listen: false);
+  final reveal = await showModalBottomSheet<bool>(
+    context: context,
+    builder: (context) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(
+              tr('تسميع الصفحة $page', 'Recite page $page'),
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+            ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.visibility_rounded),
+            title: Text(tr('على الحاضر', 'Text shown')),
+            subtitle: Text(tr('النص أمامك وتتلوّن كلماته وأنت تتلو', 'The text in front of you, its words colour as you recite')),
+            onTap: () => Navigator.pop(context, true),
+          ),
+          ListTile(
+            leading: const Icon(Icons.visibility_off_rounded),
+            title: Text(tr('على الغايب', 'From memory')),
+            subtitle: Text(tr('النص مخفي ويظهر ما أصبتَ فيه', 'The text is hidden and shows what you got right')),
+            onTap: () => Navigator.pop(context, false),
+          ),
+          const SizedBox(height: 8),
+        ],
+      ),
+    ),
+  );
+  if (reveal == null || !context.mounted) return;
+  await Navigator.push(
+    context,
+    MaterialPageRoute(
+      builder: (context) => ReciteScreen(page: page, initialReveal: reveal, source: createSherpaSource(model)),
+    ),
+  );
 }
