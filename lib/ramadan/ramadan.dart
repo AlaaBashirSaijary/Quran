@@ -88,3 +88,24 @@ enum FastingMoment { suhoor, iftar }
   }
   return null;
 }
+
+/// The day of Ramadan [date] is (from 1), or null outside Ramadan.
+int? ramadanDayOf(DateTime date, {int offset = 0}) =>
+    isRamadan(date, offset: offset) ? hijriOf(date, offset: offset).day : null;
+
+/// Whether Ramadan's place is shown on the home screen: from the start of
+/// Sha'ban to the third of Shawwal.
+bool ramadanSeason(DateTime date, {int offset = 0}) {
+  final h = hijriOf(date, offset: offset);
+  return h.month == _shaban || h.month == _ramadan || (h.month == 10 && h.day <= 3);
+}
+
+/// The night of Ramadan it is at [now]. The night before day n is night n:
+/// it begins at the Maghrib of day n-1, so after [maghrib] on day n it is
+/// already night n+1.
+int tonightOf(DateTime now, int ramadanDay, DateTime maghrib) =>
+    now.isAfter(maghrib) ? ramadanDay + 1 : ramadanDay;
+
+/// "2027-02-09": a day as a key to store things under.
+String dayKey(DateTime d) =>
+    '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';

@@ -65,6 +65,8 @@ List<PlannedNotification> planNotifications({
   int days = 7,
   int hijriOffset = 0,
   Ayah? Function(DateTime day)? ayahOfDay,
+  bool khatmaActive = false,
+  int khatmaLeftToday = -1,
 }) {
   final planned = <PlannedNotification>[];
   final today = DateTime(now.year, now.month, now.day);
@@ -155,6 +157,32 @@ List<PlannedNotification> planNotifications({
           kind: ReminderKind.ramadan,
         ),
       );
+    }
+
+    // The Ramadan khatma: after Dhuhr and after Isha, what is left to read.
+    if (settings.khatma &&
+        khatmaActive &&
+        prayer.hasLocation &&
+        isRamadan(date, offset: hijriOffset) &&
+        !(day == 0 && khatmaLeftToday == 0)) {
+      final times = {for (final t in prayer.timesOn(date)) t.prayer: t.time};
+      final left = day == 0 && khatmaLeftToday > 0 ? khatmaLeftToday : null;
+      for (final (slot, p, label) in [
+        (18, Prayer.dhuhr, tr('بعد الظهر', 'after Dhuhr')),
+        (19, Prayer.isha, tr('بعد العشاء', 'after Isha')),
+      ]) {
+        planned.add(
+          PlannedNotification(
+            id: base + slot,
+            time: times[p]!.add(const Duration(minutes: 15)),
+            title: tr('ختمة رمضان', 'Ramadan khatma'),
+            body: left == null
+                ? tr('وِردك $label: افتح ختمتك وأكمل صفحات اليوم', 'Your reading $label: open your khatma and finish today’s pages')
+                : tr('بقي من وِرد اليوم $left صفحة، $label', '$left pages of today’s reading are left, $label'),
+            kind: ReminderKind.ramadan,
+          ),
+        );
+      }
     }
 
     if (settings.dailyAyah && ayahOfDay != null) {

@@ -1,3 +1,4 @@
+import '../ramadan/khatma.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -65,6 +66,7 @@ class _NotificationSyncState extends State<NotificationSync> {
     final reading = Provider.of<ReadingProvider>(context);
     final lock = Provider.of<PrayerLockSettings>(context);
     final hijriOffset = Provider.of<SettingsProvider>(context).hijriOffset;
+    final khatma = Provider.of<RamadanKhatma>(context);
     final now = DateTime.now();
     final signature = [
       prayer.coordinates?.latitude,
@@ -76,13 +78,15 @@ class _NotificationSyncState extends State<NotificationSync> {
       reading.goalMet,
       ReadingProvider.dayKey(now),
       hijriOffset,
+      khatma.active,
+      khatma.todayTarget - khatma.readToday,
     ].join('|');
     if (signature == _last) return;
     _last = signature;
     updatePrayerWidget(prayer, now);
     syncPrayerLock(lock, prayer, now);
     if (!NotificationService.supported) return;
-    _schedule(prayer, settings, now, reading.goalMet, hijriOffset);
+    _schedule(prayer, settings, now, reading.goalMet, hijriOffset, khatma.active, khatma.active ? khatma.todayTarget - khatma.readToday : -1);
   }
 
   /// The ayah of the day needs the Quran text, so wait for it first.
@@ -92,6 +96,8 @@ class _NotificationSyncState extends State<NotificationSync> {
     DateTime now,
     bool wirdDone,
     int hijriOffset,
+    bool khatmaActive,
+    int khatmaLeft,
   ) async {
     final generation = ++_generation;
     final quran = await QuranSearch.load();
@@ -105,6 +111,8 @@ class _NotificationSyncState extends State<NotificationSync> {
         wirdDoneToday: wirdDone,
         hijriOffset: hijriOffset,
         ayahOfDay: (day) => ayahOfDayText(quran, day),
+        khatmaActive: khatmaActive,
+        khatmaLeftToday: khatmaLeft < 0 ? -1 : khatmaLeft,
       ),
       adhanUri: settings.adhanUri,
     );
@@ -315,6 +323,17 @@ class _NotificationSettingsScreenState
                   ),
                   value: settings.suhoor,
                   onChanged: settings.setSuhoor,
+                ),
+                SwitchListTile(
+                  title: Text(tr('ختمة رمضان', 'Ramadan khatma')),
+                  subtitle: Text(
+                    tr(
+                      'بعد الظهر وبعد العشاء: ما بقي من وِرد اليوم (إن كانت لك ختمة)',
+                      'After Dhuhr and after Isha: what is left of the day’s reading (if you have a khatma)',
+                    ),
+                  ),
+                  value: settings.khatma,
+                  onChanged: settings.setKhatma,
                 ),
                 SwitchListTile(
                   title: Text(tr('يوم الجمعة', 'Friday')),
