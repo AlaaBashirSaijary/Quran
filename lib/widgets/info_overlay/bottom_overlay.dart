@@ -17,7 +17,7 @@ import '../go_to_page_popup.dart';
 import '../horizontal_divider.dart';
 import '../vertical_divider.dart';
 import 'search_button.dart';
-import 'text_mode_button.dart';
+import 'mushaf_settings.dart';
 
 class BottomOverlay extends StatelessWidget {
   const BottomOverlay({super.key});
@@ -109,7 +109,11 @@ class BottomOverlay extends StatelessWidget {
                   },
                 ),
                 const VerticalDiv(),
-                const TextModeButton(),
+                IconButton(
+                  tooltip: tr('إعدادات المصحف', 'Mushaf settings'),
+                  icon: const Icon(Icons.tune_rounded, color: Colors.white),
+                  onPressed: () => showMushafSettings(context),
+                ),
                 const VerticalDiv(),
                 IconButton(
                   tooltip: Theme.of(context).brightness == Brightness.dark

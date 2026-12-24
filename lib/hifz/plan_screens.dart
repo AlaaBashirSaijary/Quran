@@ -7,6 +7,7 @@ import '../kids/garden_screen.dart' show WordGame;
 import '../quran/quran.dart';
 import '../quran/search.dart';
 import 'hifz.dart';
+import '../widgets/hold_to_commit.dart';
 import 'plan.dart';
 
 String _date(DateTime d) =>
@@ -392,17 +393,64 @@ class _PlanSetupScreenState extends State<PlanSetupScreen> {
             style: TextStyle(color: colorScheme.pageNumber),
           ),
           const SizedBox(height: 20),
-          FilledButton(
-            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-            onPressed: !plan.ready
-                ? null
-                : () {
-                    plan.create(surahs: surahsOf(_scope), perDay: _perDay);
-                    Navigator.pop(context);
-                  },
-            child: Text(tr('ابدأ الخطة', 'Start the plan')),
+          _PlanPreview(sessions: sessions, perDay: _perDay, end: end, from: now),
+          const SizedBox(height: 28),
+          Center(
+            child: HoldToCommitButton(
+              enabled: plan.ready,
+              label: tr('اضغط باستمرار للتعاهد على الخطة', 'Press and hold to commit to the plan'),
+              onCommitted: () {
+                plan.create(surahs: surahsOf(_scope), perDay: _perDay);
+                Navigator.pop(context);
+              },
+            ),
           ),
+          const SizedBox(height: 12),
         ],
+      ),
+    );
+  }
+}
+
+/// What the chosen plan comes to: sessions, the amount a day, how long and
+/// until when.
+class _PlanPreview extends StatelessWidget {
+  const _PlanPreview({required this.sessions, required this.perDay, required this.end, required this.from});
+
+  final int sessions;
+  final int perDay;
+  final DateTime end;
+  final DateTime from;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final days = sessions;
+    final months = days ~/ 30;
+    final rest = days % 30;
+    final long = months == 0
+        ? tr('$rest يوم', '$rest days')
+        : tr('$months شهر و$rest يوم', '$months months and $rest days');
+    Widget line(String text, {bool strong = false}) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: strong ? 17 : 15, fontWeight: strong ? FontWeight.bold : null),
+      ),
+    );
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [
+            Text(tr('معاينة الخطة', 'Plan preview'), style: TextStyle(color: colorScheme.gold, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 6),
+            line(tr('$sessions جلسة', '$sessions sessions'), strong: true),
+            line(tr('$perDay من الآيات في اليوم', '$perDay ayahs a day')),
+            line(tr('$long (حتى ${_date(end)})', '$long (until ${_date(end)})')),
+          ],
+        ),
       ),
     );
   }

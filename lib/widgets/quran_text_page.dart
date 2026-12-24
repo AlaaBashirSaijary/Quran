@@ -8,6 +8,7 @@ import '../providers/settings_provider.dart';
 import '../quran/ayah_regions.dart';
 import '../quran/quran.dart';
 import '../quran/search.dart';
+import '../tajweed/colorizer.dart';
 import 'ayah_actions.dart';
 
 /// A mushaf page as text in the Uthmani font, for reading at any size.
@@ -96,6 +97,7 @@ class _QuranTextPageState extends State<QuranTextPage> {
     final colorScheme = Theme.of(context).colorScheme;
     final size = context.contentSize(24);
     final basmala = quran.ayahsOfSurah(1).first.text;
+    final tajweed = Provider.of<SettingsProvider>(context).tajweedColors;
     final children = <Widget>[];
 
     // Consecutive ayahs of one surah are one paragraph.
@@ -135,21 +137,15 @@ class _QuranTextPageState extends State<QuranTextPage> {
         Text.rich(
           TextSpan(
             children: [
-              for (final (s, a) in run)
-                TextSpan(
-                  text: '${ayahs[a - 1].text} ﴿${_arabicDigits(a)}﴾ ',
-                  recognizer:
-                      (LongPressGestureRecognizer()
-                            ..onLongPress = () => _actions(s, a))
-                          .also(_recognizers.add),
-                  style: highlight == (s, a)
-                      ? TextStyle(
-                          backgroundColor: colorScheme.gold.withValues(
-                            alpha: 0.3,
-                          ),
-                        )
-                      : null,
-                ),
+              for (final (s, a) in run) ..._ayahSpans(
+                ayahs[a - 1].text,
+                a,
+                recognizer: (LongPressGestureRecognizer()..onLongPress = () => _actions(s, a)).also(_recognizers.add),
+                style: highlight == (s, a)
+                    ? TextStyle(backgroundColor: colorScheme.gold.withValues(alpha: 0.3))
+                    : null,
+                tajweed: tajweed,
+              ),
             ],
           ),
           textAlign: TextAlign.justify,
@@ -165,6 +161,32 @@ class _QuranTextPageState extends State<QuranTextPage> {
     }
     return children;
   }
+}
+
+/// The spans of one ayah and its number. With tajweed colours the text is
+/// split by rule, every piece answering to the same long press.
+List<InlineSpan> _ayahSpans(
+  String text,
+  int number, {
+  required GestureRecognizer recognizer,
+  required TextStyle? style,
+  required bool tajweed,
+}) {
+  final marker = ' \uFD3F${_arabicDigits(number)}\uFD3E ';
+  if (!tajweed) {
+    return [TextSpan(text: '$text$marker', recognizer: recognizer, style: style)];
+  }
+  return [
+    for (final piece in tajweedSpans(text))
+      TextSpan(
+        text: piece.text,
+        recognizer: recognizer,
+        style: (style ?? const TextStyle()).copyWith(
+          color: piece.rule == null ? null : tajweedColor(piece.rule!),
+        ),
+      ),
+    TextSpan(text: marker, recognizer: recognizer, style: style),
+  ];
 }
 
 extension _Also<T> on T {

@@ -16,7 +16,7 @@ import '../go_to_page_popup.dart';
 import '../horizontal_divider.dart';
 import '../vertical_divider.dart';
 import 'info_text.dart';
-import 'text_mode_button.dart';
+import 'mushaf_settings.dart';
 
 class LandscapeOverlay extends StatelessWidget {
   const LandscapeOverlay({super.key});
@@ -88,7 +88,11 @@ class LandscapeOverlay extends StatelessWidget {
                   Navigator.pushNamed(context, '/search');
                 },
               ),
-              const TextModeButton(),
+              IconButton(
+                tooltip: tr('إعدادات المصحف', 'Mushaf settings'),
+                icon: const Icon(Icons.tune_rounded, color: Colors.white),
+                onPressed: () => showMushafSettings(context),
+              ),
               IconButton(
                 tooltip: Theme.of(context).brightness == Brightness.dark
                     ? tr('الوضع النهاري', 'Light mode')

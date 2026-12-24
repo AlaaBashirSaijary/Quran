@@ -5,11 +5,13 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/index.dart';
+import '../kids/word_games.dart' show wordsOf;
 import '../quran/quran.dart';
 import '../providers/quran.dart';
 import '../quran/search.dart';
 import '../widgets/surah_number.dart';
 import 'matcher.dart';
+import 'mistake_compare.dart';
 import 'sherpa_source.dart';
 import 'speech_model.dart';
 import 'mistake_log.dart';
@@ -537,7 +539,17 @@ class _MistakeCard extends StatelessWidget {
               tr('توقفتُ هنا', 'Stopped here'),
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: Colors.red),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 10),
+            MistakeComparison(
+              ayahWords: [
+                for (final w in session.words)
+                  if (w.surah == m.word.surah && w.ayah == m.word.ayah) w.text,
+              ],
+              index: m.word.number - 1,
+              heard: m.heard,
+              skipped: m.kind == MistakeKind.skipped,
+            ),
+            const SizedBox(height: 8),
             Text(
               m.kind == MistakeKind.wrong
                   ? tr(
@@ -622,6 +634,51 @@ class _Summary extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A logged mistake, with its ayah as it should be read and as it was read.
+Future<void> _showComparison(BuildContext context, LoggedMistake m) async {
+  final quran = await QuranSearch.load();
+  if (!context.mounted) return;
+  final ayah = quran.ayahsOfSurah(m.surah).firstWhere((a) => a.number == m.ayah);
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    builder: (context) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              tr('${surahTitle(m.surah)} · الآية ${m.ayah}', '${surahTitle(m.surah)} · ayah ${m.ayah}'),
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 10),
+            MistakeComparison(
+              ayahWords: wordsOf(ayah.text),
+              index: m.number - 1,
+              heard: m.heard,
+              skipped: m.skipped,
+            ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              icon: const Icon(Icons.mic_rounded),
+              label: Text(tr('سمّع من هذه الآية', 'Recite from this ayah')),
+              onPressed: () {
+                Navigator.pop(context);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (context) => ReciteScreen(surah: m.surah, fromAyah: m.ayah)),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 /// The words that went wrong, by surah, with a way back to recite from
@@ -711,6 +768,7 @@ class MistakesScreen extends StatelessWidget {
                           ),
                         ),
                       ),
+                      onTap: () => _showComparison(context, m),
                       onLongPress: () => log.remove(m),
                     ),
                 ],

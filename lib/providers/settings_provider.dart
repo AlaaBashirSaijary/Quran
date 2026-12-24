@@ -16,6 +16,7 @@ class SettingsProvider extends ChangeNotifier {
   static const languageKey = 'settings.language';
   static const _translationKey = 'settings.translation';
   static const _textModeKey = 'reader.textMode';
+  static const _tajweedKey = 'reader.tajweedColors';
   static const _tafsirKey = 'tafsir.source';
   static const _translationLangKey = 'settings.translationLang';
   static const _scaleKey = 'settings.textScale';
@@ -53,6 +54,15 @@ class SettingsProvider extends ChangeNotifier {
 
   void setTextMode(bool value) {
     prefs.setBool(_textModeKey, value);
+    notifyListeners();
+  }
+
+  /// Colour the tajweed rules that can be read off the marks (qalqala,
+  /// ghunna, iqlab, madd) in the text reading mode.
+  bool get tajweedColors => prefs.getBool(_tajweedKey) ?? false;
+
+  void setTajweedColors(bool value) {
+    prefs.setBool(_tajweedKey, value);
     notifyListeners();
   }
 
