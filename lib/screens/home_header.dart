@@ -7,6 +7,9 @@ import '../hifz/hifz.dart';
 import '../kids/kids_screen.dart';
 import '../providers/reading_provider.dart';
 import '../recite/recitation_hub.dart';
+import '../providers/settings_provider.dart';
+import '../ramadan/ramadan.dart';
+import '../ramadan/ramadan_screens.dart';
 import 'hifz_screen.dart';
 import 'wird_screen.dart';
 
@@ -32,7 +35,59 @@ class QuranHomeHeader extends StatelessWidget {
         _ContinueBar(surahName: surahName, page: page, onTap: onContinue),
         const SizedBox(height: 10),
         const _QuickTiles(),
+        const _RamadanBanner(),
       ],
+    );
+  }
+}
+
+/// In the season of Ramadan (from Sha'ban to the first days of Shawwal), a
+/// card on the home screen that opens the Ramadan tools.
+class _RamadanBanner extends StatelessWidget {
+  const _RamadanBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    final offset = Provider.of<SettingsProvider>(context).hijriOffset;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    if (!ramadanSeason(today, offset: offset)) return const SizedBox.shrink();
+    final colorScheme = Theme.of(context).colorScheme;
+    final day = ramadanDayOf(today, offset: offset);
+    final until = ramadanDays(today, offset: offset).first.difference(today).inDays;
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Material(
+        color: colorScheme.gold.withValues(alpha: 0.16),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: colorScheme.gold.withValues(alpha: 0.6)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const RamadanScreen())),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(
+              children: [
+                Icon(Icons.nights_stay_rounded, color: colorScheme.gold, size: 28),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    day != null
+                        ? tr('رمضان · اليوم $day · ختمتك وليالي العشر ومتتبّعك', 'Ramadan · day $day · your khatma, last ten nights and tracker')
+                        : until > 0
+                        ? tr('رمضان بعد $until يوم · جهّز ختمتك', 'Ramadan in $until days · get your khatma ready')
+                        : tr('رمضان', 'Ramadan'),
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                Icon(Icons.chevron_left_rounded, color: colorScheme.gold),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

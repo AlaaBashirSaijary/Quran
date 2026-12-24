@@ -15,6 +15,7 @@ class NotificationSettings extends ChangeNotifier {
     wirdMinutes = prefs.getInt('notify.wirdMinutes') ?? 21 * 60;
     friday = prefs.getBool('notify.friday') ?? true;
     suhoor = prefs.getBool('notify.suhoor') ?? true;
+    khatma = prefs.getBool('notify.khatma') ?? true;
     dailyAyah = prefs.getBool('notify.dailyAyah') ?? true;
     fasting = prefs.getBool('notify.fasting') ?? true;
     fastingWeekly = prefs.getBool('notify.fastingWeekly') ?? true;
@@ -92,6 +93,16 @@ class NotificationSettings extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// In Ramadan, with a Ramadan khatma plan, a reminder after Dhuhr and
+  /// after Isha of what is left of the day's reading.
+  late bool khatma;
+
+  void setKhatma(bool value) {
+    khatma = value;
+    prefs.setBool('notify.khatma', value);
+    notifyListeners();
+  }
+
   /// In Ramadan, a reminder to eat suhoor before Fajr.
   late bool suhoor;
 
@@ -155,6 +166,7 @@ class NotificationSettings extends ChangeNotifier {
     wirdMinutes,
     friday,
     suhoor,
+    khatma,
     dailyAyah,
     fasting,
     fastingWeekly,

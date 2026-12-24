@@ -11,6 +11,7 @@ import '../core/index.dart';
 import '../hijri/hijri.dart';
 import '../main.dart';
 import '../prayerlock/prayer_lock_screen.dart';
+import '../ramadan/ramadan_screens.dart';
 import '../recite/recite_screens.dart';
 import '../providers/settings_provider.dart';
 import '../providers/theme_provider.dart';
@@ -194,6 +195,27 @@ class SettingsScreen extends StatelessWidget {
                       title: Text(tr('داكن', 'Dark')),
                     ),
                   ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          _Section(
+            title: tr('رمضان', 'Ramadan'),
+            children: [
+              ListTile(
+                leading: const Icon(Icons.nights_stay_rounded),
+                title: Text(tr('أدوات رمضان', 'Ramadan tools')),
+                subtitle: Text(
+                  tr(
+                    'ختمة رمضان، والعشر الأواخر، ومتتبّع الأيام، وتسميع الليلة',
+                    'Ramadan khatma, the last ten nights, the tracker and tonight’s recitation',
+                  ),
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (context) => const RamadanScreen()),
                 ),
               ),
             ],

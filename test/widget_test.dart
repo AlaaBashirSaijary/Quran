@@ -1365,7 +1365,7 @@ void main() {
   });
 
   group('Quran tab header', () {
-    testWidgets('shows where you left off and four shortcuts', (tester) async {
+    testWidgets('shows where you left off and the shortcuts', (tester) async {
       tester.view.physicalSize = const Size(900, 1800);
       tester.view.devicePixelRatio = 1.5;
       addTearDown(tester.view.reset);
@@ -1379,6 +1379,7 @@ void main() {
             ChangeNotifierProvider(create: (_) => HifzProvider(prefs)),
             ChangeNotifierProvider(create: (_) => KidsProgress(prefs)),
             ChangeNotifierProvider(create: (_) => SebhaProvider(prefs)),
+            ChangeNotifierProvider(create: (_) => SettingsProvider(prefs)),
           ],
           child: MaterialApp(
             home: Scaffold(
@@ -1393,9 +1394,14 @@ void main() {
       );
       expect(find.text('متابعة القراءة'), findsOneWidget);
       expect(find.textContaining('سورة البقرة'), findsOneWidget);
-      for (final label in ['الورد', 'الحفظ', 'الصغار', 'حصادي']) {
+      for (final label in ['الورد', 'الحفظ', 'التلاوة', 'الصغار', 'حصادي']) {
         expect(find.text(label), findsOneWidget);
       }
+      // In the season of Ramadan a card opens its tools.
+      expect(
+        find.textContaining('رمضان'),
+        ramadanSeason(DateTime.now()) ? findsOneWidget : findsNothing,
+      );
       await tester.tap(find.text('متابعة القراءة'));
       expect(continued, isTrue);
       await tester.tap(find.text('الصغار'));
@@ -2937,9 +2943,11 @@ void main() {
       expect(shareAppMessage(), contains(appLink));
       expect(appLink, contains('/get/'));
       await tester.ensureVisible(find.text(contactEmail));
+      await tester.pump();
       await tester.tap(find.text(contactEmail));
       await tester.pump();
       await tester.ensureVisible(find.text(contactTelegram));
+      await tester.pump();
       await tester.tap(find.text(contactTelegram));
       await tester.pump();
       expect(copied, [contactEmail, contactTelegram]);

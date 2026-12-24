@@ -152,11 +152,25 @@ const _revealKey = 'recite.reveal';
 /// of the reciter ("على الحاضر": the words colour as they are said) or
 /// hidden ("على الغايب": they appear only once recited right).
 class ReciteScreen extends StatefulWidget {
-  const ReciteScreen({super.key, this.surah, this.fromAyah = 1, this.page, this.initialReveal, this.source})
-    : assert(surah != null || page != null, 'a surah or a page');
+  const ReciteScreen({
+    super.key,
+    this.surah,
+    this.fromAyah = 1,
+    this.toAyah,
+    this.page,
+    this.initialReveal,
+    this.source,
+    this.onFinished,
+  }) : assert(surah != null || page != null, 'a surah or a page');
 
   final int? surah;
   final int fromAyah;
+
+  /// The last ayah to recite; the end of the surah when not given.
+  final int? toAyah;
+
+  /// Called once when the whole passage has been recited.
+  final VoidCallback? onFinished;
 
   /// A page of the mushaf to recite (all the ayahs printed on it), in place
   /// of a surah.
@@ -235,8 +249,14 @@ class _ReciteScreenState extends State<ReciteScreen> {
     if (mounted) setState(() {});
   }
 
+  var _notifiedFinish = false;
+
   void _logMistakes() {
     final session = _session!;
+    if (session.finished && !_notifiedFinish) {
+      _notifiedFinish = true;
+      widget.onFinished?.call();
+    }
     final log = Provider.of<MistakeLog>(context, listen: false);
     for (; _logged < session.mistakes.length; _logged++) {
       log.record(session.mistakes[_logged]);
@@ -272,7 +292,10 @@ class _ReciteScreenState extends State<ReciteScreen> {
     if (widget.page != null) {
       _ayahs = quran.ayahsOnPage(widget.page!);
     } else {
-      _ayahs = [for (final a in quran.ayahsOfSurah(widget.surah!)) if (a.number >= widget.fromAyah) a];
+      _ayahs = [
+        for (final a in quran.ayahsOfSurah(widget.surah!))
+          if (a.number >= widget.fromAyah && (widget.toAyah == null || a.number <= widget.toAyah!)) a,
+      ];
     }
     final first = _ayahs.first;
     // The basmala may open a surah that is recited from its start.
@@ -281,6 +304,7 @@ class _ReciteScreenState extends State<ReciteScreen> {
         : heardWords(quran.ayahsOfSurah(1).first.text);
     _session = ReciteSession(reciteWords(_ayahs), basmala: basmala);
     _logged = 0;
+    _notifiedFinish = false;
   }
 
   void _send() {
