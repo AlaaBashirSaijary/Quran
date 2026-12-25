@@ -3924,6 +3924,7 @@ void main() {
           providers: [
             ChangeNotifierProvider(create: (_) => RecitationProvider(prefs)),
             ChangeNotifierProvider(create: (_) => SettingsProvider(prefs)),
+            ChangeNotifierProvider(create: (_) => MistakeLog(prefs)),
           ],
           child: const MaterialApp(
             home: Scaffold(body: QuranTextPage(page: 586)),
@@ -3954,6 +3955,7 @@ void main() {
           providers: [
             ChangeNotifierProvider(create: (_) => RecitationProvider(prefs)),
             ChangeNotifierProvider(create: (_) => SettingsProvider(prefs)),
+            ChangeNotifierProvider(create: (_) => MistakeLog(prefs)),
           ],
           child: const MaterialApp(home: Scaffold(body: QuranTextPage(page: 586))),
         ),
@@ -3975,6 +3977,74 @@ void main() {
       }
       texts.forEach(walk);
       expect(colours.intersection({for (final r in ColorRule.values) tajweedColor(r)}), isNotEmpty);
+    });
+
+    testWidgets('the pen marks a word with a tap, shows it on the page, and keeps it for review', (tester) async {
+      tester.view.physicalSize = const Size(900, 3600);
+      tester.view.devicePixelRatio = 1.5;
+      addTearDown(tester.view.reset);
+      SharedPreferences.setMockInitialValues({'reader.textMode': true});
+      final prefs = await SharedPreferences.getInstance();
+      final quran = (await tester.runAsync(() async {
+        await AyahRegions.load();
+        return QuranSearch.load();
+      }))!;
+      final settings = SettingsProvider(prefs);
+      final log = MistakeLog(prefs);
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider(create: (_) => RecitationProvider(prefs)),
+            ChangeNotifierProvider.value(value: settings),
+            ChangeNotifierProvider.value(value: log),
+          ],
+          child: const MaterialApp(home: Scaffold(body: QuranTextPage(page: 586))),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // The last ayah of At-Takwir; its third word.
+      final ayah = quran.ayahsOfSurah(81).last;
+      final words = ayah.text.split(' ');
+      expect(log.has(81, ayah.number, 3), isFalse);
+
+      // Without the pen a tap does nothing.
+      Offset where(int index) {
+        final word = words[index];
+        final rich = tester.widgetList<RichText>(find.byType(RichText)).firstWhere((r) => r.text.toPlainText().contains(ayah.text));
+        final box = tester.renderObject<RenderParagraph>(find.byWidget(rich));
+        final text = rich.text.toPlainText();
+        final at = text.indexOf(ayah.text) + words.take(index).fold<int>(0, (n, w) => n + w.length + 1);
+        final boxes = box.getBoxesForSelection(TextSelection(baseOffset: at, extentOffset: at + word.length));
+        return box.localToGlobal(boxes.first.toRect().center);
+      }
+
+      await tester.tapAt(where(2));
+      await tester.pump();
+      expect(log.isEmpty, isTrue);
+
+      // With the pen, it marks; again, it clears.
+      settings.setPen(true);
+      await tester.pump();
+      await tester.tapAt(where(2));
+      await tester.pump();
+      expect(log.has(81, ayah.number, 3), isTrue);
+      expect(log.all.single.manual, isTrue);
+      expect(log.all.single.text, words[2]);
+      // The marked word is drawn in the mark's style.
+      final marked = <TextSpan>[];
+      void walk(InlineSpan span) {
+        if (span is TextSpan) {
+          if (span.style?.decoration == TextDecoration.underline) marked.add(span);
+          span.children?.forEach(walk);
+        }
+      }
+      for (final r in tester.widgetList<RichText>(find.byType(RichText))) {
+        walk(r.text);
+      }
+      expect(marked.map((s) => s.text), [words[2]]);
+      await tester.tapAt(where(2));
+      await tester.pump();
+      expect(log.isEmpty, isTrue);
     });
 
     testWidgets('double tap zooms the page in and out', (tester) async {

@@ -44,6 +44,22 @@ class MushafSettingsSheet extends StatelessWidget {
           const SizedBox(height: 6),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
+            secondary: const Icon(Icons.edit_rounded),
+            title: Text(tr('قلم الأخطاء', 'Mistakes pen')),
+            subtitle: Text(
+              tr(
+                'اضغط كلمة أخطأتَ فيها لتُعلَّم باللون الأحمر وتُحفظ للمراجعة. تعمل في وضع النص.',
+                'Tap a word you got wrong: it is marked in red and kept for review. Works in text mode.',
+              ),
+            ),
+            value: settings.penOn,
+            onChanged: (on) {
+              settings.setPen(on);
+              if (on) Navigator.pop(context);
+            },
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
             title: Text(tr('ألوان التجويد', 'Tajweed colours')),
             subtitle: Text(
               tr(

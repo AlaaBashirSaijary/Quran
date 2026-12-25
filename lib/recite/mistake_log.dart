@@ -16,6 +16,7 @@ class LoggedMistake {
     required this.last,
     required this.heard,
     required this.skipped,
+    this.manual = false,
   });
 
   final int surah;
@@ -37,6 +38,9 @@ class LoggedMistake {
   /// Whether the last time it was left out.
   final bool skipped;
 
+  /// Marked by the reader with the pen, not heard going wrong.
+  final bool manual;
+
   String get key => '$surah:$ayah:$number';
 
   Map<String, Object> toJson() => {
@@ -48,6 +52,7 @@ class LoggedMistake {
     'l': last.millisecondsSinceEpoch,
     'h': heard,
     'k': skipped,
+    if (manual) 'm': true,
   };
 
   static LoggedMistake? fromJson(Object? j) {
@@ -62,6 +67,7 @@ class LoggedMistake {
         last: DateTime.fromMillisecondsSinceEpoch(j['l'] as int),
         heard: j['h'] as String,
         skipped: j['k'] as bool,
+        manual: j['m'] == true,
       );
     } catch (_) {
       return null;
@@ -133,6 +139,37 @@ class MistakeLog extends ChangeNotifier {
     _save();
   }
 
+  bool has(int surah, int ayah, int number) => _entries.containsKey('$surah:$ayah:$number');
+
+  /// The numbers of the words marked or wrong in [ayah] of [surah].
+  Set<int> wordsOf(int surah, int ayah) => {
+    for (final m in _entries.values)
+      if (m.surah == surah && m.ayah == ayah) m.number,
+  };
+
+  /// Marks a word with the pen, or takes the mark away when it is there
+  /// already (a word that went wrong in a recitation goes too: the reader
+  /// has decided it is not one to watch any more).
+  void toggleMark(int surah, int ayah, int number, String text) {
+    final key = '$surah:$ayah:$number';
+    if (_entries.remove(key) != null) {
+      _save();
+      return;
+    }
+    _entries[key] = LoggedMistake(
+      surah: surah,
+      ayah: ayah,
+      number: number,
+      text: text,
+      count: 1,
+      last: _clock(),
+      heard: '',
+      skipped: false,
+      manual: true,
+    );
+    _save();
+  }
+
   /// The reciter got the word right: it counts one less, and goes when
   /// there is none left.
   void forgive(LoggedMistake m) {
@@ -150,6 +187,7 @@ class MistakeLog extends ChangeNotifier {
         last: current.last,
         heard: current.heard,
         skipped: current.skipped,
+        manual: current.manual,
       );
     }
     _save();

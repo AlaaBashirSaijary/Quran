@@ -10,6 +10,7 @@ import '../quran/quran.dart';
 import '../providers/quran.dart';
 import '../quran/search.dart';
 import '../widgets/surah_number.dart';
+import 'listen_button.dart';
 import 'matcher.dart';
 import 'mistake_compare.dart';
 import 'sherpa_source.dart';
@@ -169,8 +170,9 @@ class ReciteScreen extends StatefulWidget {
   /// The last ayah to recite; the end of the surah when not given.
   final int? toAyah;
 
-  /// Called once when the whole passage has been recited.
-  final VoidCallback? onFinished;
+  /// Called once when the whole passage has been recited, with the session
+  /// (its mistakes among other things).
+  final void Function(ReciteSession session)? onFinished;
 
   /// A page of the mushaf to recite (all the ayahs printed on it), in place
   /// of a surah.
@@ -255,7 +257,7 @@ class _ReciteScreenState extends State<ReciteScreen> {
     final session = _session!;
     if (session.finished && !_notifiedFinish) {
       _notifiedFinish = true;
-      widget.onFinished?.call();
+      widget.onFinished?.call(session);
     }
     final log = Provider.of<MistakeLog>(context, listen: false);
     for (; _logged < session.mistakes.length; _logged++) {
@@ -595,6 +597,8 @@ class _MistakeCard extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 10),
+            ListenAyahButton(surah: m.word.surah, ayah: m.word.ayah),
+            const SizedBox(height: 8),
             FilledButton(
               onPressed: onResume,
               child: Text(tr('تابع من هذه الكلمة', 'Go on from this word')),
@@ -680,13 +684,40 @@ Future<void> _showComparison(BuildContext context, LoggedMistake m) async {
               style: const TextStyle(fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 10),
-            MistakeComparison(
-              ayahWords: wordsOf(ayah.text),
-              index: m.number - 1,
-              heard: m.heard,
-              skipped: m.skipped,
-            ),
+            if (m.manual)
+              // Marked with the pen: the ayah with the word in red, no recited line.
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.div.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      for (final (i, w) in wordsOf(ayah.text).indexed)
+                        TextSpan(
+                          text: '$w ',
+                          style: i == m.number - 1
+                              ? const TextStyle(color: Color(0xFFE5484D), fontWeight: FontWeight.bold)
+                              : null,
+                        ),
+                    ],
+                  ),
+                  textDirection: TextDirection.rtl,
+                  style: const TextStyle(fontFamily: AppTheme.secondaryFontFamily, fontSize: 26, height: 2),
+                ),
+              )
+            else
+              MistakeComparison(
+                ayahWords: wordsOf(ayah.text),
+                index: m.number - 1,
+                heard: m.heard,
+                skipped: m.skipped,
+              ),
             const SizedBox(height: 12),
+            ListenAyahButton(surah: m.surah, ayah: m.ayah),
+            const SizedBox(height: 8),
             FilledButton.icon(
               icon: const Icon(Icons.mic_rounded),
               label: Text(tr('سمّع من هذه الآية', 'Recite from this ayah')),
@@ -778,8 +809,8 @@ class MistakesScreen extends StatelessWidget {
                       ),
                       subtitle: Text(
                         tr(
-                          'الآية ${m.ayah}، الكلمة ${m.number} · ${m.skipped ? 'فاتتك' : 'سمعتُ: ${m.heard}'} · ${m.count} مرة',
-                          'Ayah ${m.ayah}, word ${m.number} · ${m.skipped ? 'left out' : 'heard: ${m.heard}'} · ${m.count}×',
+                          'الآية ${m.ayah}، الكلمة ${m.number} · ${m.manual ? 'علّمتَها بالقلم' : m.skipped ? 'فاتتك' : 'سمعتُ: ${m.heard}'} · ${m.count} مرة',
+                          'Ayah ${m.ayah}, word ${m.number} · ${m.manual ? 'marked with the pen' : m.skipped ? 'left out' : 'heard: ${m.heard}'} · ${m.count}×',
                         ),
                       ),
                       trailing: IconButton(
