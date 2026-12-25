@@ -16,6 +16,7 @@ class NotificationSettings extends ChangeNotifier {
     friday = prefs.getBool('notify.friday') ?? true;
     suhoor = prefs.getBool('notify.suhoor') ?? true;
     khatma = prefs.getBool('notify.khatma') ?? true;
+    lastThird = prefs.getBool('notify.lastThird') ?? false;
     dailyAyah = prefs.getBool('notify.dailyAyah') ?? true;
     fasting = prefs.getBool('notify.fasting') ?? true;
     fastingWeekly = prefs.getBool('notify.fastingWeekly') ?? true;
@@ -93,6 +94,15 @@ class NotificationSettings extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Every night, a reminder when the last third of the night begins.
+  late bool lastThird;
+
+  void setLastThird(bool value) {
+    lastThird = value;
+    prefs.setBool('notify.lastThird', value);
+    notifyListeners();
+  }
+
   /// In Ramadan, with a Ramadan khatma plan, a reminder after Dhuhr and
   /// after Isha of what is left of the day's reading.
   late bool khatma;
@@ -167,6 +177,7 @@ class NotificationSettings extends ChangeNotifier {
     friday,
     suhoor,
     khatma,
+    lastThird,
     dailyAyah,
     fasting,
     fastingWeekly,

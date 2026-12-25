@@ -18,6 +18,8 @@ import 'prayerlock/prayer_lock.dart';
 import 'recite/mistake_log.dart';
 import 'recorder/recordings.dart';
 import 'homework/homework.dart';
+import 'ramadan/kids_board.dart';
+import 'worship/worship_log.dart';
 import 'ramadan/khatma.dart';
 import 'ramadan/ramadan_log.dart';
 import 'recite/speech_model.dart';
@@ -139,6 +141,18 @@ class _AppRootState extends State<AppRoot> {
           ),
           ChangeNotifierProvider<MistakeLog>(
             create: (context) => MistakeLog(prefs),
+          ),
+          ChangeNotifierProvider<QadaBook>(
+            create: (context) => QadaBook(prefs),
+          ),
+          ChangeNotifierProvider<WorshipLog>(
+            create: (context) => WorshipLog(prefs, qada: Provider.of<QadaBook>(context, listen: false)),
+          ),
+          ChangeNotifierProvider<MuhasabaLog>(
+            create: (context) => MuhasabaLog(prefs),
+          ),
+          ChangeNotifierProvider<KidsRamadanBoard>(
+            create: (context) => KidsRamadanBoard(prefs),
           ),
           ChangeNotifierProvider<HomeworkBook>(
             create: (context) => HomeworkBook(prefs),

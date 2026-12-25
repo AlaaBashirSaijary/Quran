@@ -12,6 +12,7 @@ import '../prayer/prayer.dart';
 import '../providers/settings_provider.dart';
 import '../qibla/qibla_screen.dart';
 import '../ramadan/imsakiya_screen.dart';
+import '../worship/worship_screens.dart';
 import '../hijri/calendar_screen.dart';
 
 class PrayerScreen extends StatelessWidget {
@@ -218,7 +219,9 @@ class _TimesState extends State<_Times> {
           ),
         ),
         RamadanCard(now: _now),
-        const SizedBox(height: 16),
+        const SizedBox(height: 8),
+        const WorshipCard(),
+        const SizedBox(height: 8),
         Card(
           child: Column(
             children: [

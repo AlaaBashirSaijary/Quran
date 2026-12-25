@@ -16,7 +16,10 @@ import '../recite/speech_model.dart';
 import '../screens/index_screen.dart';
 import '../share/share_card.dart';
 import '../widgets/hold_to_commit.dart';
+import '../worship/worship_screens.dart';
+import 'kids_screen.dart';
 import 'khatma.dart';
+import 'taraweeh_screen.dart';
 import 'last_ten_texts.dart';
 import 'ramadan.dart';
 import 'ramadan_log.dart';
@@ -113,6 +116,24 @@ class RamadanScreen extends StatelessWidget {
             title: tr('تسميع الليلة', 'Tonight’s recitation'),
             text: tr('سمّع وِردك المحفوظ بصوتك، وتُجمع أخطاؤك لتراجعها.', 'Recite your memorised portion aloud; mistakes are kept to review.'),
             onTap: () => _open(context, const NightRecitationScreen()),
+          ),
+          _HubCard(
+            icon: Icons.child_care_rounded,
+            title: tr('رمضان الصغار', 'Kids’ Ramadan'),
+            text: tr('لوحة ثلاثين يومًا لطفلك بمهام صغيرة ونجوم، ويتعاهد الأب أو الأم على متابعته.', 'A thirty-day board for your child with small tasks and stars; a parent commits to follow up.'),
+            onTap: () => _open(context, const KidsRamadanScreen()),
+          ),
+          _HubCard(
+            icon: Icons.history_rounded,
+            title: tr('قضاء الصيام والفدية', 'Making up fasts and fidya'),
+            text: tr('أيام فائتة تقضيها قبل رمضان القادم، مع حاسبة الفدية.', 'Missed days to make up before next Ramadan, with a fidya calculator.'),
+            onTap: () => _open(context, const QadaScreen()),
+          ),
+          _HubCard(
+            icon: Icons.hearing_rounded,
+            title: tr('رفيق التراويح (تجريبي)', 'Taraweeh companion (experimental)'),
+            text: tr('يستمع إلى الإمام ويُريك الآية والصفحة التي وصل إليها.', 'Listens to the imam and shows the ayah and page he reached.'),
+            onTap: () => _open(context, const TaraweehCompanionScreen()),
           ),
           const SizedBox(height: 8),
           Text(
