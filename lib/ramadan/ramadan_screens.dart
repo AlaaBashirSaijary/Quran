@@ -645,7 +645,7 @@ class NightRecitationScreen extends StatelessWidget {
           fromAyah: from,
           toAyah: to,
           source: createSherpaSource(model),
-          onFinished: () => tracker.set(tracker.today, RamadanItem.tasmee, true),
+          onFinished: (_) => tracker.set(tracker.today, RamadanItem.tasmee, true),
         ),
       ),
     );

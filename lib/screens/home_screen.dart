@@ -110,6 +110,38 @@ class HomeScreen extends StatelessWidget {
                   ),
                 ),
                 const Marker(),
+                Align(
+                  alignment: Alignment.topCenter,
+                  child: Consumer<SettingsProvider>(
+                    builder: (context, settings, _) => !settings.penOn
+                        ? const SizedBox.shrink()
+                        : Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Material(
+                              color: const Color(0xFFE5484D),
+                              borderRadius: BorderRadius.circular(20),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(20),
+                                onTap: () => settings.setPen(false),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.edit_rounded, color: Colors.white, size: 18),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        tr('القلم: اضغط كلمة لتعليمها · إنهاء', 'Pen: tap a word to mark it · done'),
+                                        style: const TextStyle(color: Colors.white, fontSize: 13),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                  ),
+                ),
                 Consumer<ShowOverlayProvider>(
                   builder: (context, overlay, child) =>
                       overlay.isShowOverlay ? const SizedBox.shrink() : child!,

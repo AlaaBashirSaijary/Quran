@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/index.dart';
+import '../recite/voice_search_screen.dart';
 import '../quran/quran.dart';
 import '../quran/search.dart';
 import '../widgets/surah_number.dart';
@@ -79,7 +80,19 @@ class _SearchScreenState extends State<SearchScreen> {
     final colorScheme = Theme.of(context).colorScheme;
 
     return Scaffold(
-      appBar: AppBar(title: Text(AppConstant.searchAyah)),
+      appBar: AppBar(
+        title: Text(AppConstant.searchAyah),
+        actions: [
+          IconButton(
+            tooltip: tr('ابحث بصوتك', 'Search by voice'),
+            icon: const Icon(Icons.mic_rounded),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (context) => const VoiceSearchScreen()),
+            ),
+          ),
+        ],
+      ),
       body: Column(
         children: [
           Padding(

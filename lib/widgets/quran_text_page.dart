@@ -7,7 +7,9 @@ import '../core/index.dart';
 import '../providers/settings_provider.dart';
 import '../quran/ayah_regions.dart';
 import '../quran/quran.dart';
+import '../kids/word_games.dart' show wordsOf;
 import '../quran/search.dart';
+import '../recite/mistake_log.dart';
 import '../tajweed/colorizer.dart';
 import 'ayah_actions.dart';
 
@@ -97,7 +99,10 @@ class _QuranTextPageState extends State<QuranTextPage> {
     final colorScheme = Theme.of(context).colorScheme;
     final size = context.contentSize(24);
     final basmala = quran.ayahsOfSurah(1).first.text;
-    final tajweed = Provider.of<SettingsProvider>(context).tajweedColors;
+    final settings = Provider.of<SettingsProvider>(context);
+    final tajweed = settings.tajweedColors;
+    final pen = settings.penOn;
+    final log = Provider.of<MistakeLog>(context);
     final children = <Widget>[];
 
     // Consecutive ayahs of one surah are one paragraph.
@@ -145,6 +150,12 @@ class _QuranTextPageState extends State<QuranTextPage> {
                     ? TextStyle(backgroundColor: colorScheme.gold.withValues(alpha: 0.3))
                     : null,
                 tajweed: tajweed,
+                marked: log.wordsOf(s, a),
+                // With the pen, a tap on a word marks it (or clears it).
+                penTap: !pen
+                    ? null
+                    : (number, word) => (TapGestureRecognizer()..onTap = () => log.toggleMark(s, a, number, word))
+                          .also(_recognizers.add),
               ),
             ],
           ),
@@ -164,28 +175,53 @@ class _QuranTextPageState extends State<QuranTextPage> {
 }
 
 /// The spans of one ayah and its number. With tajweed colours the text is
-/// split by rule, every piece answering to the same long press.
+/// split by rule, and with marked words (or the pen) by word; every piece
+/// answers to the same long press, or to its own tap when the pen is held.
 List<InlineSpan> _ayahSpans(
   String text,
   int number, {
   required GestureRecognizer recognizer,
   required TextStyle? style,
   required bool tajweed,
+  Set<int> marked = const {},
+  GestureRecognizer Function(int number, String word)? penTap,
 }) {
   final marker = ' \uFD3F${_arabicDigits(number)}\uFD3E ';
-  if (!tajweed) {
+  final byWord = penTap != null || marked.isNotEmpty;
+  if (!tajweed && !byWord) {
     return [TextSpan(text: '$text$marker', recognizer: recognizer, style: style)];
   }
+  const markedStyle = TextStyle(
+    backgroundColor: Color(0x40E5484D),
+    decoration: TextDecoration.underline,
+    decorationStyle: TextDecorationStyle.dotted,
+    decorationColor: Color(0xFFE5484D),
+  );
+  List<InlineSpan> piecesOf(String part, TextStyle? base, GestureRecognizer r) => [
+    if (tajweed)
+      for (final piece in tajweedSpans(part))
+        TextSpan(
+          text: piece.text,
+          recognizer: r,
+          style: (base ?? const TextStyle()).copyWith(color: piece.rule == null ? null : tajweedColor(piece.rule!)),
+        )
+    else
+      TextSpan(text: part, recognizer: r, style: base),
+  ];
+  if (!byWord) {
+    return [...piecesOf(text, style, recognizer), TextSpan(text: marker, recognizer: recognizer, style: style)];
+  }
+  final words = wordsOf(text);
   return [
-    for (final piece in tajweedSpans(text))
-      TextSpan(
-        text: piece.text,
-        recognizer: recognizer,
-        style: (style ?? const TextStyle()).copyWith(
-          color: piece.rule == null ? null : tajweedColor(piece.rule!),
-        ),
+    for (final (i, word) in words.indexed) ...[
+      ...piecesOf(
+        word,
+        marked.contains(i + 1) ? (style ?? const TextStyle()).merge(markedStyle) : style,
+        penTap?.call(i + 1, word) ?? recognizer,
       ),
-    TextSpan(text: marker, recognizer: recognizer, style: style),
+      TextSpan(text: ' ', recognizer: recognizer, style: style),
+    ],
+    TextSpan(text: marker.substring(1), recognizer: recognizer, style: style),
   ];
 }
 

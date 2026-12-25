@@ -57,6 +57,17 @@ class SettingsProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The pen is held: a tap on a word of the text marks it as one to
+  /// remember. Not kept between launches, so the reader never opens with
+  /// taps that do not do what they used to.
+  bool penOn = false;
+
+  void setPen(bool value) {
+    if (value) prefs.setBool(_textModeKey, true);
+    penOn = value;
+    notifyListeners();
+  }
+
   /// Colour the tajweed rules that can be read off the marks (qalqala,
   /// ghunna, iqlab, madd) in the text reading mode.
   bool get tajweedColors => prefs.getBool(_tajweedKey) ?? false;

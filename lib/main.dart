@@ -17,6 +17,7 @@ import 'tajweed/lessons.dart';
 import 'prayerlock/prayer_lock.dart';
 import 'recite/mistake_log.dart';
 import 'recorder/recordings.dart';
+import 'homework/homework.dart';
 import 'ramadan/khatma.dart';
 import 'ramadan/ramadan_log.dart';
 import 'recite/speech_model.dart';
@@ -138,6 +139,9 @@ class _AppRootState extends State<AppRoot> {
           ),
           ChangeNotifierProvider<MistakeLog>(
             create: (context) => MistakeLog(prefs),
+          ),
+          ChangeNotifierProvider<HomeworkBook>(
+            create: (context) => HomeworkBook(prefs),
           ),
           ChangeNotifierProvider<RamadanKhatma>(
             create: (context) => RamadanKhatma(prefs),

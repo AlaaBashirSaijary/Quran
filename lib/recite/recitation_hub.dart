@@ -5,7 +5,10 @@ import '../core/index.dart';
 import '../recorder/recordings.dart';
 import '../recorder/recordings_screen.dart';
 import 'mistake_log.dart';
+import '../homework/homework.dart';
+import '../homework/homework_screens.dart';
 import 'recite_screens.dart';
+import 'voice_search_screen.dart';
 
 /// "Recitation": the place for everything done with the reciter's own
 /// voice: the recitation check, the recordings, and the log of mistakes.
@@ -19,6 +22,7 @@ class RecitationHubScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final log = Provider.of<MistakeLog>(context);
     final recordings = Provider.of<Recordings>(context);
+    final homework = Provider.of<HomeworkBook>(context);
     return Scaffold(
       appBar: AppBar(title: Text(tr('التلاوة', 'Recitation'))),
       body: ListView(
@@ -32,6 +36,23 @@ class RecitationHubScreen extends StatelessWidget {
               'Recite a surah from memory: the app follows your words, stops at a mistake and keeps them. Works offline.',
             ),
             onTap: () => _open(context, const ReciteSetupScreen()),
+          ),
+          _HubCard(
+            icon: Icons.school_rounded,
+            title: tr('واجبات الحلقة', 'Circle homework'),
+            text: homework.pending == 0
+                ? tr('معلّم؟ أرسل واجبًا لطلابك. طالب؟ استورد واجبك وسمّعه وأرسل تقريرك.', 'Teacher? Send a homework. Student? Import yours, recite it and send the report.')
+                : tr('${homework.pending} واجب ينتظرك', '${homework.pending} homework waiting'),
+            onTap: () => _open(context, const HomeworkScreen()),
+          ),
+          _HubCard(
+            icon: Icons.manage_search_rounded,
+            title: tr('ابحث بصوتك', 'Search by voice'),
+            text: tr(
+              'انطق بداية آية لا تعرف موضعها فيجدها التطبيق ويفتحها. بلا إنترنت.',
+              'Say the start of an ayah you cannot place and the app finds and opens it. Offline.',
+            ),
+            onTap: () => _open(context, const VoiceSearchScreen()),
           ),
           _HubCard(
             icon: Icons.radio_button_checked_rounded,
