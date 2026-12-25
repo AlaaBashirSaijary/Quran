@@ -51,7 +51,7 @@ class PlannedNotification {
 }
 
 /// Slots per day; a notification's id is day * [_slots] + slot.
-const _slots = 20;
+const _slots = 24;
 
 /// The notifications to schedule for [days] days starting today, given the
 /// prayer times and the user's choices. Only times after [now] are kept.
@@ -183,6 +183,22 @@ List<PlannedNotification> planNotifications({
           ),
         );
       }
+    }
+
+    // The last third of the night, from tonight's Maghrib to tomorrow's Fajr.
+    if (settings.lastThird && prayer.hasLocation) {
+      final maghrib = prayer.timesOn(date).firstWhere((t) => t.prayer == Prayer.maghrib).time;
+      final fajr = prayer.timesOn(date.add(const Duration(days: 1))).first.time;
+      final start = maghrib.add(Duration(microseconds: fajr.difference(maghrib).inMicroseconds * 2 ~/ 3));
+      planned.add(
+        PlannedNotification(
+          id: base + 20,
+          time: start,
+          title: tr('الثلث الأخير من الليل', 'The last third of the night'),
+          body: tr('بدأ الآن: وقت القيام والدعاء والاستغفار', 'It has begun: a time for prayer, du‘a and seeking forgiveness'),
+          kind: ReminderKind.daily,
+        ),
+      );
     }
 
     if (settings.dailyAyah && ayahOfDay != null) {

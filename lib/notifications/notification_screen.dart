@@ -325,6 +325,17 @@ class _NotificationSettingsScreenState
                   onChanged: settings.setSuhoor,
                 ),
                 SwitchListTile(
+                  title: Text(tr('الثلث الأخير من الليل', 'The last third of the night')),
+                  subtitle: Text(
+                    tr(
+                      'تذكير كل ليلة عند بدايته بحسب مواقيت موقعك',
+                      'A reminder every night when it begins, by your location’s times',
+                    ),
+                  ),
+                  value: settings.lastThird,
+                  onChanged: settings.setLastThird,
+                ),
+                SwitchListTile(
                   title: Text(tr('ختمة رمضان', 'Ramadan khatma')),
                   subtitle: Text(
                     tr(
