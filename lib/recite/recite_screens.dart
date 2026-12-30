@@ -147,6 +147,23 @@ class _ModelCard extends StatelessWidget {
 }
 
 const _revealKey = 'recite.reveal';
+const _levelKey = 'recite.level';
+const _falseStopsKey = 'recite.falseStops';
+
+String _levelName(MatchLevel l) => switch (l) {
+  MatchLevel.lenient => tr('متساهل', 'Easy'),
+  MatchLevel.normal => tr('متوسط', 'Medium'),
+  MatchLevel.strict => tr('دقيق', 'Exact'),
+};
+
+String _levelHelp(MatchLevel l) => switch (l) {
+  MatchLevel.lenient => tr(
+    'يتجاوز ما يقاربه من الكلمات وما يشبهه في الحروف، ولا يقف إلا عند خطأ واضح. الأنسب مع هاتف يخطئ في السمع.',
+    'Lets close words and look-alikes pass, and stops only at a clear mistake. Best when the phone mishears.',
+  ),
+  MatchLevel.normal => tr('تسامح معتدل في حرف أو حرفين من الكلمة الطويلة.', 'A moderate allowance of a letter or two in a long word.'),
+  MatchLevel.strict => tr('أقرب ما يكون إلى المطابقة الحرفية.', 'As near as it gets to letter-for-letter.'),
+};
 
 /// Reciting a surah, or one page of the mushaf: the words are followed as
 /// they are recited, and it stops at a mistake. The text is either in front
@@ -193,23 +210,32 @@ class _ReciteScreenState extends State<ReciteScreen> {
   late final Future<QuranSearch> _quran = QuranSearch.load();
   late final SpeechSource _source = widget.source ?? TypedSpeechSource();
   final _box = TextEditingController();
+  final _scroll = ScrollController();
+  final _keys = <int, GlobalKey>{};
   ReciteSession? _session;
   List<Ayah> _ayahs = const [];
   int _logged = 0;
   bool _reveal = true;
+  var _level = MatchLevel.lenient;
+  int _falseStops = 0;
   bool _listening = false;
   String _heard = '';
   String? _problem;
   String _note = '';
   int _tentative = 0;
+  int _lastAyah = -1;
   StreamSubscription<SpeechResult>? _sub;
   StreamSubscription<String>? _notes;
 
-  Future<void> _loadReveal() async {
+  Future<void> _loadPrefs() async {
     final prefs = await SharedPreferences.getInstance();
-    if (mounted && widget.initialReveal == null) {
-      setState(() => _reveal = prefs.getBool(_revealKey) ?? true);
-    }
+    if (!mounted) return;
+    setState(() {
+      if (widget.initialReveal == null) _reveal = prefs.getBool(_revealKey) ?? true;
+      _level = MatchLevel.values[(prefs.getInt(_levelKey) ?? 0).clamp(0, MatchLevel.values.length - 1)];
+      _falseStops = prefs.getInt(_falseStopsKey) ?? 0;
+      _session?.level = _level;
+    });
   }
 
   Future<void> _setReveal(bool value) async {
@@ -218,11 +244,20 @@ class _ReciteScreenState extends State<ReciteScreen> {
     await prefs.setBool(_revealKey, value);
   }
 
+  Future<void> _setLevel(MatchLevel value) async {
+    setState(() {
+      _level = value;
+      _session?.level = value;
+    });
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_levelKey, value.index);
+  }
+
   @override
   void initState() {
     super.initState();
     _reveal = widget.initialReveal ?? true;
-    _loadReveal();
+    _loadPrefs();
     if (!_source.typed) {
       _sub = _source.results.listen(_onResult, onError: (Object e) {
         if (mounted) setState(() => _problem = '$e');
@@ -281,12 +316,33 @@ class _ReciteScreenState extends State<ReciteScreen> {
     }
   }
 
+  /// The reciter says the app was wrong: the mistake is taken back (from the
+  /// log too), the word counts, and listening goes on.
+  Future<void> _dismiss() async {
+    final session = _session!;
+    final gone = session.pendingGroup;
+    session.dismiss();
+    final log = Provider.of<MistakeLog>(context, listen: false);
+    for (final m in gone) {
+      log.unrecord(m);
+    }
+    _logged -= gone.length;
+    _falseStops++;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_falseStopsKey, _falseStops);
+    if (!mounted) return;
+    setState(() {});
+    if (!_source.typed && !session.finished) _toggleMic();
+    if (session.finished) _logMistakes();
+  }
+
   @override
   void dispose() {
     _sub?.cancel();
     _notes?.cancel();
     _source.dispose();
     _box.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -304,9 +360,10 @@ class _ReciteScreenState extends State<ReciteScreen> {
     final basmala = first.surah == 1 || first.surah == 9 || first.number != 1
         ? const <String>[]
         : heardWords(quran.ayahsOfSurah(1).first.text);
-    _session = ReciteSession(reciteWords(_ayahs), basmala: basmala);
+    _session = ReciteSession(reciteWords(_ayahs), basmala: basmala, level: _level);
     _logged = 0;
     _notifiedFinish = false;
+    _lastAyah = -1;
   }
 
   void _send() {
@@ -318,9 +375,71 @@ class _ReciteScreenState extends State<ReciteScreen> {
     setState(() {});
   }
 
+  /// The index in [_ayahs] of the ayah the next word to say is in.
+  int _currentAyah(ReciteSession session) {
+    if (session.finished) return _ayahs.length - 1;
+    final w = session.words[session.position];
+    final i = _ayahs.indexWhere((a) => a.surah == w.surah && a.number == w.ayah);
+    return i < 0 ? 0 : i;
+  }
+
+  /// Keeps the ayah being recited in view.
+  void _follow(int ayah) {
+    if (ayah == _lastAyah) return;
+    _lastAyah = ayah;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _keys[ayah]?.currentContext;
+      if (ctx != null && mounted) {
+        Scrollable.ensureVisible(ctx, alignment: 0.2, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+      }
+    });
+  }
+
+  void _openSettings() {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setSheet) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(tr('إعدادات التسميع', 'Recitation settings'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 14),
+                Text(tr('حساسية الخطأ', 'How strict'), style: const TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 6),
+                SegmentedButton<MatchLevel>(
+                  showSelectedIcon: false,
+                  segments: [for (final l in MatchLevel.values) ButtonSegment(value: l, label: Text(_levelName(l)))],
+                  selected: {_level},
+                  onSelectionChanged: (v) {
+                    _setLevel(v.first);
+                    setSheet(() {});
+                  },
+                ),
+                const SizedBox(height: 8),
+                Text(_levelHelp(_level), style: TextStyle(height: 1.6, color: Theme.of(context).colorScheme.pageNumber)),
+                const SizedBox(height: 12),
+                Text(
+                  tr(
+                    'إن أوقفك التطبيق على كلمة قلتَها صحيحة فاضغط «قلتُها صحيحة»: يسحب الخطأ ويكمل. ($_falseStops مرة حتى الآن)',
+                    'If the app stops you on a word you said right, press "I said it right": it takes the mistake back and goes on. ($_falseStops times so far)',
+                  ),
+                  style: TextStyle(fontSize: 13, height: 1.6, color: Theme.of(context).colorScheme.pageNumber),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final log = Provider.of<MistakeLog>(context);
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -330,8 +449,17 @@ class _ReciteScreenState extends State<ReciteScreen> {
         ),
         actions: [
           IconButton(
+            tooltip: tr('إعدادات التسميع', 'Recitation settings'),
+            icon: const Icon(Icons.tune_rounded),
+            onPressed: _openSettings,
+          ),
+          IconButton(
             tooltip: tr('سجل الأخطاء', 'Mistakes'),
-            icon: const Icon(Icons.fact_check_rounded),
+            icon: Badge(
+              isLabelVisible: !log.isEmpty,
+              label: Text('${log.total}'),
+              child: const Icon(Icons.fact_check_rounded),
+            ),
             onPressed: () => Navigator.push(
               context,
               MaterialPageRoute(builder: (context) => const MistakesScreen()),
@@ -347,120 +475,29 @@ class _ReciteScreenState extends State<ReciteScreen> {
           if (quran == null) return const Center(child: CircularProgressIndicator());
           if (_session == null) _begin(quran);
           final session = _session!;
+          final current = _currentAyah(session);
+          _follow(current);
           return Column(
             children: [
-              LinearProgressIndicator(value: session.words.isEmpty ? 0 : session.recited / session.words.length),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-                child: SegmentedButton<bool>(
-                  showSelectedIcon: false,
-                  segments: [
-                    ButtonSegment(
-                      value: true,
-                      icon: const Icon(Icons.visibility_rounded),
-                      label: Text(tr('على الحاضر', 'Text shown')),
-                    ),
-                    ButtonSegment(
-                      value: false,
-                      icon: const Icon(Icons.visibility_off_rounded),
-                      label: Text(tr('على الغايب', 'From memory')),
-                    ),
-                  ],
-                  selected: {_reveal},
-                  onSelectionChanged: (v) => _setReveal(v.first),
-                ),
+              _Header(
+                session: session,
+                ayah: current + 1,
+                of: _ayahs.length,
+                reveal: _reveal,
+                onReveal: _setReveal,
               ),
-              if (_source.typed)
-                Container(
-                  width: double.infinity,
-                  color: colorScheme.primaryContainer.withValues(alpha: 0.5),
-                  padding: const EdgeInsets.all(10),
-                  child: Text(
-                    tr(
-                      'وضع تجريبي: اكتب ما «تتلوه» كلمات ثم أرسل.',
-                      'Test mode: type the words you "recite", then send.',
-                    ),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 13),
-                  ),
-                ),
               Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    for (final a in _ayahs) _ayah(a, session, colorScheme),
-                    if (session.pending != null) _MistakeCard(session: session, phrase: _heard, onResume: () {
-                      setState(session.resume);
-                      if (!_source.typed) _toggleMic();
-                    }),
-                    if (session.finished) _Summary(session: session, onAgain: () => setState(() => _begin(quran))),
-                  ],
+                child: ListView.builder(
+                  controller: _scroll,
+                  padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
+                  itemCount: _ayahs.length,
+                  itemBuilder: (context, i) => KeyedSubtree(
+                    key: _keys.putIfAbsent(i, GlobalKey.new),
+                    child: _ayah(_ayahs[i], session, i == current && !session.finished, Theme.of(context).colorScheme),
+                  ),
                 ),
               ),
-              if (!_source.typed && !session.finished)
-                SafeArea(
-                  top: false,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (_problem != null)
-                          Text(_problem!, style: const TextStyle(color: Colors.red)),
-                        if (_listening && _heard.isNotEmpty)
-                          Text(
-                            _heard,
-                            textDirection: TextDirection.rtl,
-                            style: TextStyle(color: colorScheme.pageNumber),
-                          ),
-                        if (_listening && _note.isNotEmpty)
-                          Text(
-                            _note,
-                            style: TextStyle(fontSize: 11, color: colorScheme.pageNumber.withValues(alpha: 0.7)),
-                          ),
-                        const SizedBox(height: 6),
-                        if (session.pending == null)
-                          FilledButton.icon(
-                            onPressed: _toggleMic,
-                            icon: Icon(_listening ? Icons.stop_rounded : Icons.mic_rounded),
-                            label: Text(
-                              _listening
-                                  ? tr('أوقف الاستماع', 'Stop listening')
-                                  : tr('ابدأ التسميع', 'Start reciting'),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              if (_source.typed && !session.finished)
-                SafeArea(
-                  top: false,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _box,
-                            textDirection: TextDirection.rtl,
-                            decoration: InputDecoration(
-                              hintText: tr('اكتب ما تتلوه', 'Type what you recite'),
-                              border: const OutlineInputBorder(),
-                            ),
-                            onSubmitted: (_) => _send(),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        IconButton.filled(
-                          tooltip: tr('أرسل', 'Send'),
-                          onPressed: _send,
-                          icon: const Icon(Icons.send_rounded),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+              _bottom(context, session, quran),
             ],
           );
         },
@@ -468,144 +505,299 @@ class _ReciteScreenState extends State<ReciteScreen> {
     );
   }
 
-  /// An ayah with the words recited so far, and the stopping word in red.
-  Widget _ayah(Ayah ayah, ReciteSession session, ColorScheme colorScheme) {
+  Widget _bottom(BuildContext context, ReciteSession session, QuranSearch quran) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final Widget child;
+    if (session.pending != null) {
+      child = _MistakePanel(
+        session: session,
+        phrase: _heard,
+        onResume: () {
+          setState(session.resume);
+          if (!_source.typed) _toggleMic();
+        },
+        onDismiss: _dismiss,
+      );
+    } else if (session.finished) {
+      child = _Summary(session: session, onAgain: () => setState(() => _begin(quran)));
+    } else if (_source.typed) {
+      child = Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            tr('وضع تجريبي: اكتب ما «تتلوه» كلمات ثم أرسل.', 'Test mode: type the words you "recite", then send.'),
+            style: TextStyle(fontSize: 12.5, color: colorScheme.pageNumber),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _box,
+                  textDirection: TextDirection.rtl,
+                  decoration: InputDecoration(
+                    hintText: tr('اكتب ما تتلوه', 'Type what you recite'),
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  onSubmitted: (_) => _send(),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton.filled(tooltip: tr('أرسل', 'Send'), onPressed: _send, icon: const Icon(Icons.send_rounded)),
+            ],
+          ),
+        ],
+      );
+    } else {
+      child = _MicPanel(
+        listening: _listening,
+        heard: _heard,
+        note: _note,
+        problem: _problem,
+        onToggle: _toggleMic,
+      );
+    }
+    return Container(
+      decoration: BoxDecoration(
+        color: colorScheme.surface,
+        border: Border(top: BorderSide(color: colorScheme.div)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.55),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// An ayah as running text: the words said right in green, the one to say
+  /// now in gold, the stopping word in red, and the rest shown (text in
+  /// front) or as blanks of the same length (from memory).
+  Widget _ayah(Ayah ayah, ReciteSession session, bool isCurrent, ColorScheme colorScheme) {
     final start = session.words.indexWhere((w) => w.surah == ayah.surah && w.ayah == ayah.number);
     final spans = <InlineSpan>[];
     for (var i = start; i < session.words.length && session.words[i].surah == ayah.surah && session.words[i].ayah == ayah.number; i++) {
       final word = session.words[i];
-      final TextStyle? style;
+      TextStyle? style;
+      String text = word.text;
       if (i < session.position) {
         style = TextStyle(color: colorScheme.primary);
       } else if (i == session.position && session.pending != null) {
-        style = const TextStyle(color: Colors.red, fontWeight: FontWeight.bold, decoration: TextDecoration.underline);
+        style = const TextStyle(
+          color: Color(0xFFE5484D),
+          fontWeight: FontWeight.bold,
+          decoration: TextDecoration.underline,
+        );
+      } else if (i == session.position) {
+        style = _reveal
+            ? TextStyle(color: colorScheme.onSurface, fontWeight: FontWeight.bold, backgroundColor: colorScheme.gold.withValues(alpha: 0.28))
+            : TextStyle(color: colorScheme.gold, backgroundColor: colorScheme.gold.withValues(alpha: 0.18));
+        if (!_reveal) text = _blank(word.norm);
       } else if (i < _tentative && session.pending == null) {
         style = TextStyle(color: colorScheme.primary.withValues(alpha: 0.55));
       } else if (_reveal) {
-        // The next word to say stands out, as a finger following the line.
-        style = i == session.position && _listening
-            ? TextStyle(color: colorScheme.gold, fontWeight: FontWeight.bold)
-            : TextStyle(color: colorScheme.pageNumber);
+        style = TextStyle(color: colorScheme.pageNumber);
       } else {
-        continue;
+        style = TextStyle(color: colorScheme.pageNumber.withValues(alpha: 0.55));
+        text = _blank(word.norm);
       }
-      spans.add(TextSpan(text: '${word.text} ', style: style));
+      spans.add(TextSpan(text: '$text ', style: style));
     }
+    spans.add(TextSpan(text: '﴿${ayah.number}﴾', style: TextStyle(color: colorScheme.gold, fontSize: 20)));
     final heading = widget.page != null && ayah.number == 1
         ? Padding(
-            padding: const EdgeInsets.only(bottom: 6),
+            padding: const EdgeInsets.only(top: 8, bottom: 4),
             child: Text(
               tr('سورة ${getSurahNameArabic(ayah.surah)}', surahNameOf(ayah.surah)),
-              style: TextStyle(fontWeight: FontWeight.bold, color: colorScheme.gold),
+              textAlign: TextAlign.center,
+              style: TextStyle(fontWeight: FontWeight.bold, color: colorScheme.gold, fontSize: 17),
             ),
           )
         : null;
-    // Hidden, an ayah is a blank line with its number, to be filled in.
-    if (spans.isEmpty) {
-      return Column(
-        children: [
-          ?heading,
-          Container(
-            margin: const EdgeInsets.only(bottom: 10),
-            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 14),
-            decoration: BoxDecoration(
-              color: colorScheme.div.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Row(
-              children: [
-                Text('﴿${ayah.number}﴾', style: TextStyle(color: colorScheme.pageNumber)),
-                const SizedBox(width: 12),
-                Expanded(child: Divider(color: colorScheme.div)),
-              ],
-            ),
-          ),
-        ],
-      );
-    }
-    spans.add(TextSpan(text: '﴿${ayah.number}﴾', style: TextStyle(color: colorScheme.pageNumber, fontSize: 20)));
-    final card = Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(14),
+    final body = Container(
+      margin: const EdgeInsets.symmetric(vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: colorScheme.div.withValues(alpha: 0.25),
-        borderRadius: BorderRadius.circular(16),
+        color: isCurrent ? colorScheme.gold.withValues(alpha: 0.10) : null,
+        borderRadius: BorderRadius.circular(14),
+        border: isCurrent ? Border.all(color: colorScheme.gold.withValues(alpha: 0.35)) : null,
       ),
       child: Text.rich(
         TextSpan(children: spans),
         textAlign: TextAlign.center,
         textDirection: TextDirection.rtl,
-        style: const TextStyle(fontFamily: AppTheme.secondaryFontFamily, fontSize: 28, height: 2),
+        style: const TextStyle(fontFamily: AppTheme.secondaryFontFamily, fontSize: 30, height: 2.1),
       ),
     );
-    return heading == null ? card : Column(children: [heading, card]);
+    return heading == null ? body : Column(children: [heading, body]);
+  }
+
+  /// A hidden word: a line as long as the word.
+  static String _blank(String norm) => 'ـ' * (norm.length.clamp(2, 7));
+}
+
+/// The strip above the text: where in the passage, and the choice between
+/// the text in front of the reciter and from memory.
+class _Header extends StatelessWidget {
+  const _Header({required this.session, required this.ayah, required this.of, required this.reveal, required this.onReveal});
+
+  final ReciteSession session;
+  final int ayah;
+  final int of;
+  final bool reveal;
+  final ValueChanged<bool> onReveal;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final share = session.words.isEmpty ? 0.0 : session.recited / session.words.length;
+    return Column(
+      children: [
+        LinearProgressIndicator(value: share, minHeight: 4),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                session.finished
+                    ? tr('انتهيتَ', 'Finished')
+                    : tr('الآية $ayah من $of · ${(share * 100).round()} بالمئة', 'Ayah $ayah of $of · ${(share * 100).round()}%'),
+                style: TextStyle(fontWeight: FontWeight.bold, color: colorScheme.pageNumber),
+              ),
+              const SizedBox(height: 6),
+              SegmentedButton<bool>(
+                showSelectedIcon: false,
+                style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                segments: [
+                  ButtonSegment(value: true, icon: const Icon(Icons.visibility_rounded, size: 18), label: Text(tr('على الحاضر', 'Text shown'))),
+                  ButtonSegment(value: false, icon: const Icon(Icons.visibility_off_rounded, size: 18), label: Text(tr('على الغايب', 'From memory'))),
+                ],
+                selected: {reveal},
+                onSelectionChanged: (v) => onReveal(v.first),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
   }
 }
 
-class _MistakeCard extends StatelessWidget {
-  const _MistakeCard({required this.session, required this.onResume, this.phrase = ''});
+/// The big microphone, with what is going on beside it.
+class _MicPanel extends StatelessWidget {
+  const _MicPanel({required this.listening, required this.heard, required this.note, required this.problem, required this.onToggle});
+
+  final bool listening;
+  final String heard;
+  final String note;
+  final String? problem;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (problem != null) Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(problem!, style: const TextStyle(color: Colors.red))),
+        Text(
+          listening ? tr('أستمع… تلُ الآية', 'Listening… recite') : tr('اضغط الميكروفون وابدأ التلاوة', 'Press the microphone and begin'),
+          style: TextStyle(fontWeight: FontWeight.bold, color: listening ? colorScheme.primary : colorScheme.pageNumber),
+        ),
+        if (listening && heard.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(heard, textDirection: TextDirection.rtl, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: colorScheme.pageNumber)),
+          ),
+        if (listening && note.isNotEmpty)
+          Text(note, style: TextStyle(fontSize: 11, color: colorScheme.pageNumber.withValues(alpha: 0.7))),
+        const SizedBox(height: 10),
+        Semantics(
+          button: true,
+          label: listening ? tr('أوقف الاستماع', 'Stop listening') : tr('ابدأ التسميع', 'Start reciting'),
+          child: GestureDetector(
+            onTap: onToggle,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              width: 76,
+              height: 76,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: listening ? const Color(0xFFE5484D) : colorScheme.gold,
+                boxShadow: [BoxShadow(color: (listening ? const Color(0xFFE5484D) : colorScheme.gold).withValues(alpha: 0.4), blurRadius: listening ? 24 : 12)],
+              ),
+              child: Icon(listening ? Icons.stop_rounded : Icons.mic_rounded, color: Colors.white, size: 38),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// What to do when it stops: the ayah as it should be and as it was said,
+/// listen to it, go on, or say the app was wrong.
+class _MistakePanel extends StatelessWidget {
+  const _MistakePanel({required this.session, required this.onResume, required this.onDismiss, this.phrase = ''});
 
   final ReciteSession session;
 
   /// All that was heard in the phrase, to see what the recogniser made of it.
   final String phrase;
   final VoidCallback onResume;
+  final VoidCallback onDismiss;
 
   @override
   Widget build(BuildContext context) {
     final m = session.pending!;
-    return Card(
-      color: Colors.red.withValues(alpha: 0.12),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    final colorScheme = Theme.of(context).colorScheme;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
           children: [
-            Text(
-              tr('توقفتُ هنا', 'Stopped here'),
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: Colors.red),
-            ),
-            const SizedBox(height: 10),
-            MistakeComparison(
-              ayahWords: [
-                for (final w in session.words)
-                  if (w.surah == m.word.surah && w.ayah == m.word.ayah) w.text,
-              ],
-              index: m.word.number - 1,
-              heard: m.heard,
-              skipped: m.kind == MistakeKind.skipped,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              m.kind == MistakeKind.wrong
-                  ? tr(
-                      'الكلمة المطلوبة: «${m.word.text}» (الآية ${m.word.ayah}). سمعتُ: «${m.heard}».',
-                      'Expected: "${m.word.text}" (ayah ${m.word.ayah}). I heard: "${m.heard}".',
-                    )
-                  : tr(
-                      'فاتتك كلمة «${m.word.text}» (الآية ${m.word.ayah}).',
-                      'You left out "${m.word.text}" (ayah ${m.word.ayah}).',
-                    ),
-              style: const TextStyle(fontSize: 16, height: 1.7),
-            ),
-            if (phrase.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text(
-                tr('العبارة التي سمعتُها: «$phrase»', 'The phrase I heard: "$phrase"'),
-                textDirection: TextDirection.rtl,
-                style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.pageNumber),
-              ),
-            ],
-            const SizedBox(height: 10),
-            ListenAyahButton(surah: m.word.surah, ayah: m.word.ayah),
-            const SizedBox(height: 8),
-            FilledButton(
-              onPressed: onResume,
-              child: Text(tr('تابع من هذه الكلمة', 'Go on from this word')),
-            ),
+            const Icon(Icons.error_outline_rounded, color: Color(0xFFE5484D)),
+            const SizedBox(width: 8),
+            Text(tr('توقفتُ هنا', 'Stopped here'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: Color(0xFFE5484D))),
           ],
         ),
-      ),
+        const SizedBox(height: 8),
+        MistakeComparison(
+          ayahWords: [
+            for (final w in session.words)
+              if (w.surah == m.word.surah && w.ayah == m.word.ayah) w.text,
+          ],
+          index: m.word.number - 1,
+          heard: m.heard,
+          skipped: m.kind == MistakeKind.skipped,
+        ),
+        const SizedBox(height: 6),
+        Text(
+          m.kind == MistakeKind.wrong
+              ? tr('سمعتُ «${m.heard}» بدل «${m.word.text}»', 'I heard "${m.heard}" instead of "${m.word.text}"')
+              : tr('فاتتك كلمة «${m.word.text}»', 'You left out "${m.word.text}"'),
+          style: const TextStyle(fontSize: 15, height: 1.5),
+        ),
+        if (phrase.isNotEmpty)
+          Text(
+            tr('العبارة التي سمعتُها: «$phrase»', 'The phrase I heard: "$phrase"'),
+            textDirection: TextDirection.rtl,
+            style: TextStyle(fontSize: 12.5, color: colorScheme.pageNumber),
+          ),
+        const SizedBox(height: 8),
+        ListenAyahButton(surah: m.word.surah, ayah: m.word.ayah),
+        const SizedBox(height: 8),
+        FilledButton(onPressed: onResume, child: Text(tr('تابع من هذه الكلمة', 'Go on from this word'))),
+        TextButton(onPressed: onDismiss, child: Text(tr('قلتُها صحيحة', 'I said it right'))),
+      ],
     );
   }
 }
@@ -619,50 +811,47 @@ class _Summary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final n = session.mistakes.length;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          n == 0 ? Icons.emoji_events_rounded : Icons.check_circle_rounded,
+          size: 48,
+          color: Theme.of(context).colorScheme.gold,
+        ),
+        const SizedBox(height: 6),
+        Text(
+          n == 0
+              ? tr('ما شاء الله! أتممتَها بلا خطأ', 'Mashallah! You finished it without a mistake')
+              : tr('أتممتَها بـ $n من الأخطاء', 'You finished it with $n mistakes'),
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
           children: [
-            Icon(
-              n == 0 ? Icons.emoji_events_rounded : Icons.check_circle_rounded,
-              size: 56,
-              color: Theme.of(context).colorScheme.gold,
+            FilledButton.icon(
+              onPressed: onAgain,
+              icon: const Icon(Icons.refresh_rounded),
+              label: Text(tr('أعد التسميع', 'Again')),
             ),
-            const SizedBox(height: 8),
-            Text(
-              n == 0
-                  ? tr('ما شاء الله! أتممتَها بلا خطأ', 'Mashallah! You finished it without a mistake')
-                  : tr('أتممتَها بـ $n من الأخطاء', 'You finished it with $n mistakes'),
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              children: [
-                FilledButton.icon(
-                  onPressed: onAgain,
-                  icon: const Icon(Icons.refresh_rounded),
-                  label: Text(tr('أعد التسميع', 'Again')),
+            if (n > 0)
+              OutlinedButton.icon(
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (context) => const MistakesScreen()),
                 ),
-                if (n > 0)
-                  OutlinedButton.icon(
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (context) => const MistakesScreen()),
-                    ),
-                    icon: const Icon(Icons.fact_check_rounded),
-                    label: Text(tr('سجل الأخطاء', 'Mistakes')),
-                  ),
-              ],
-            ),
+                icon: const Icon(Icons.fact_check_rounded),
+                label: Text(tr('سجل الأخطاء', 'Mistakes')),
+              ),
           ],
         ),
-      ),
+      ],
     );
   }
 }
+
 
 /// A logged mistake, with its ayah as it should be read and as it was read.
 Future<void> _showComparison(BuildContext context, LoggedMistake m) async {

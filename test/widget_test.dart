@@ -2644,27 +2644,112 @@ void main() {
       expect(s.pending!.word.norm, all[2]);
     });
 
-    test('a mistake in a partial result counts only when the next one repeats it', () {
+    test('a right recitation is followed to the end at every level, words never merged', () {
+      for (final level in MatchLevel.values) {
+        for (final surah in [1, 93, 105, 112, 113, 114]) {
+          final s = ReciteSession(
+            reciteWords(quran.ayahsOfSurah(surah)),
+            basmala: surah == 1 ? const [] : heardWords(quran.ayahsOfSurah(1).first.text),
+            level: level,
+          );
+          s.hear(said(surah), isFinal: true);
+          expect(s.pending, isNull, reason: '$level $surah');
+          expect(s.finished, isTrue, reason: '$level $surah');
+          // And said in pieces, as a pause cuts it.
+          final t = ReciteSession(reciteWords(quran.ayahsOfSurah(surah)), level: level);
+          final all = said(surah);
+          for (var i = 0; i < all.length; i += 4) {
+            t.hear(all.sublist(i, i + 4 > all.length ? all.length : i + 4), isFinal: true);
+          }
+          expect(t.finished, isTrue, reason: 'in pieces: $level $surah');
+          expect(t.mistakes, isEmpty, reason: 'in pieces: $level $surah');
+        }
+      }
+    });
+
+    test('a guess from half a phrase never stops the recitation, however often it is repeated', () {
       final s = session(114);
       final all = said(114);
-      // A wrong word in the middle of a longer partial result.
       final wrong = [...all.sublist(0, 2), 'خخخخ', ...all.sublist(3, 5)];
-      s.hear(wrong, isFinal: false);
-      expect(s.pending, isNull, reason: 'seen once, not yet a stop');
-      expect(s.position, 2);
-      s.hear(wrong, isFinal: false);
+      for (var i = 0; i < 4; i++) {
+        s.hear(wrong, isFinal: false);
+      }
+      expect(s.pending, isNull);
+      expect(s.position, 2, reason: 'it moves up to the word in doubt, no further');
+      // Only the finished phrase decides.
+      s.hear(wrong, isFinal: true);
       expect(s.pending, isNotNull);
       expect(s.pending!.word.norm, all[2]);
       expect(s.mistakes.length, 1);
     });
 
-    test('a guess that was wrong once and then right never stops', () {
+    test('a phrase in which nothing fits is noise, not a mistake, unless it is long', () {
       final s = session(114);
-      final all = said(114);
-      s.hear([...all.sublist(0, 2), 'خخخخ', ...all.sublist(3, 5)], isFinal: false);
-      s.hear(all.sublist(0, 6), isFinal: false);
+      // A click or a cough made into a word, or two.
+      s.hear(['شكرا'], isFinal: true);
+      s.hear(['اشتركوا', 'بالقناة'], isFinal: true);
       expect(s.pending, isNull);
       expect(s.mistakes, isEmpty);
+      expect(s.position, 0);
+      // The recitation goes on as if nothing was heard.
+      s.hear(said(114).sublist(0, 3), isFinal: true);
+      expect(s.position, 3);
+      // Something else being recited, at length, does stop it.
+      final t = session(114);
+      t.hear(heardWords('اللهم صل على محمد وعلى آل محمد'), isFinal: true);
+      expect(t.pending, isNotNull);
+    });
+
+    test('one wrong word inside a phrase that is otherwise right is still a mistake', () {
+      final s = session(114);
+      final all = said(114);
+      s.hear([...all.sublist(0, 2), 'خخخخ', ...all.sublist(3, 6)], isFinal: true);
+      expect(s.pending, isNotNull);
+      expect(s.pending!.word.norm, all[2]);
+    });
+
+    test('how much room a heard word gets is the reciter’s choice', () {
+      // A letter or two off in a long word, and a word cut off at a pause.
+      expect(wordsMatch('لرحمن', 'رحم', level: MatchLevel.lenient), isTrue);
+      expect(wordsMatch('مستقيم', 'مستقم', level: MatchLevel.lenient), isTrue);
+      expect(wordsMatch('عليهم', 'عليه', level: MatchLevel.normal), isTrue);
+      // The same consonants with other long vowels: close enough when generous only.
+      expect(wordsMatch('كتابهم', 'كتبهم', level: MatchLevel.lenient), isTrue);
+      expect(wordsMatch('المغضوب', 'المغضب', level: MatchLevel.strict), isTrue);
+      expect(wordsMatch('نستعين', 'نستعن', level: MatchLevel.strict), isTrue);
+      // Another word is another word at every level.
+      for (final level in MatchLevel.values) {
+        expect(wordsMatch('لرحمن', 'لرحيم', level: level), isFalse, reason: '$level');
+        expect(wordsMatch('قل', 'كل', level: level), isFalse);
+        expect(wordsMatch('عوذ', 'عوز', level: level), isFalse);
+      }
+    });
+
+    test('the reciter can say the app was wrong: the mistake goes and the word counts', () {
+      final s = session(114);
+      final all = said(114);
+      s.hear([...all.sublist(0, 2), 'خخخخ', ...all.sublist(3, 6)], isFinal: true);
+      expect(s.pending, isNotNull);
+      expect(s.position, 2);
+      expect(s.dismiss(), 1);
+      expect(s.pending, isNull);
+      expect(s.mistakes, isEmpty);
+      expect(s.position, 3, reason: 'the word counts as said');
+      // And it goes on from there.
+      s.hear(all.sublist(3, 6), isFinal: true);
+      expect(s.position, 6);
+      expect(s.dismiss(), 0, reason: 'nothing pending');
+    });
+
+    test('dismissing takes back the words left out with it, too', () {
+      final s = session(114);
+      final all = said(114);
+      // Words 2 and 3 left out.
+      s.hear([...all.sublist(0, 2), ...all.sublist(4, 9)], isFinal: true);
+      expect(s.mistakes.length, 2);
+      expect(s.dismiss(), 2);
+      expect(s.mistakes, isEmpty);
+      expect(s.position, 4);
     });
 
     test('preview shows how far the heard words reach, changing nothing', () {
@@ -2844,7 +2929,7 @@ void main() {
       await tester.tap(find.text('على الغايب'));
       await tester.pump();
       expect(find.textContaining(word), findsNothing);
-      expect(find.text('﴿${first.number}﴾'), findsWidgets);
+      expect(find.textContaining('﴿${first.number}﴾'), findsWidgets);
       // The choice is remembered for the next time.
       await tester.pump(const Duration(milliseconds: 100));
       await open();

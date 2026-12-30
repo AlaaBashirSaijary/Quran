@@ -30,8 +30,8 @@ class MistakeComparison extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final base = TextStyle(
       fontFamily: AppTheme.secondaryFontFamily,
-      fontSize: 24,
-      height: 1.9,
+      fontSize: 22,
+      height: 1.8,
       color: colorScheme.onSurface,
     );
     final bad = base.copyWith(color: _red, fontWeight: FontWeight.bold);
@@ -57,7 +57,7 @@ class MistakeComparison extends StatelessWidget {
     }
 
     Widget row(String label, TextSpan text) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
