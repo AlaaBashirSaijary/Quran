@@ -350,6 +350,55 @@ void main() {
       expect(prefs.getInt('recite.falseStops'), 1);
     });
 
+    testWidgets('in a long ayah the list follows the word, not the start of the ayah', (tester) async {
+      tester.view.physicalSize = const Size(900, 2800);
+      tester.view.devicePixelRatio = 1.5;
+      addTearDown(tester.view.reset);
+      await tester.runAsync(QuranSearch.load);
+      // The longest ayah of the Quran (Al-Baqarah 282), from its start.
+      final ayah = quran.ayahsOfSurah(2).firstWhere((a) => a.number == 282);
+      final words = ayah.text.split(' ');
+      expect(words.length, greaterThan(100));
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [ChangeNotifierProvider(create: (_) => MistakeLog(prefs))],
+          child: const MaterialApp(home: ReciteScreen(surah: 2, fromAyah: 282, toAyah: 282)),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      final screen = tester.view.physicalSize.height / tester.view.devicePixelRatio;
+      Future<double> top() async {
+        await tester.pumpAndSettle();
+        return tester.getTopLeft(find.byKey(const ValueKey('word-now'))).dy;
+      }
+
+      expect(await top(), lessThan(screen));
+      // Say three quarters of the ayah: the word to say next is on screen,
+      // above the panel at the bottom.
+      await say(tester, words.take(80).join(' '));
+      final y = await top();
+      expect(y, greaterThan(0));
+      expect(y, lessThan(screen * 0.8));
+      // And a little further, the same.
+      await say(tester, words.skip(80).take(15).join(' '));
+      final y2 = await top();
+      expect(y2, greaterThan(0));
+      expect(y2, lessThan(screen * 0.8));
+    });
+
+    testWidgets('a tap on a word goes on from it', (tester) async {
+      final log = await open(tester);
+      final ayahs = quran.ayahsOfSurah(112);
+      // Straight to the second word of the second ayah, without reciting the rest.
+      await tester.tap(find.text(ayahs[1].text.split(' ')[1]));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('الآية 2 من 4'), findsOneWidget);
+      await say(tester, [ayahs[1].text.split(' ')[1], for (final a in ayahs.skip(2)) a.text].join(' '));
+      expect(find.text('ما شاء الله! أتممتَها بلا خطأ'), findsOneWidget);
+      expect(log.isEmpty, isTrue);
+    });
+
     testWidgets('the strictness is chosen in the settings and kept', (tester) async {
       await open(tester);
       await tester.tap(find.byTooltip('إعدادات التسميع'));

@@ -361,6 +361,17 @@ class ReciteSession {
     _base = position;
   }
 
+  /// The reciter chooses where to go on from (a tap on a word): the words
+  /// before it count as said, a stop is cleared, and what comes next is
+  /// judged from there. Mistakes already made stay.
+  void jumpTo(int index) {
+    final i = index.clamp(0, words.length);
+    pending = null;
+    _pendingGroup = 0;
+    position = i;
+    _base = i;
+  }
+
   /// The reciter says it was right and the app was wrong: the mistake (and
   /// the words left out with it) is taken back, the words count as said,
   /// and the recitation goes on after them. Returns the mistakes taken back.
