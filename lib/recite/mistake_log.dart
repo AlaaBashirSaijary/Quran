@@ -170,6 +170,15 @@ class MistakeLog extends ChangeNotifier {
     _save();
   }
 
+  /// A mistake that was recorded and turns out not to have been one (the
+  /// reciter said the app was wrong): counts one less, and goes when there
+  /// is none left.
+  void unrecord(ReciteMistake mistake) {
+    final w = mistake.word;
+    final current = _entries['${w.surah}:${w.ayah}:${w.number}'];
+    if (current != null) forgive(current);
+  }
+
   /// The reciter got the word right: it counts one less, and goes when
   /// there is none left.
   void forgive(LoggedMistake m) {

@@ -12,6 +12,7 @@ import 'package:quranapplication/quran/search.dart';
 import 'package:quranapplication/recite/listen_button.dart';
 import 'package:quranapplication/recite/matcher.dart';
 import 'package:quranapplication/recite/mistake_log.dart';
+import 'package:quranapplication/recite/recite_screens.dart';
 import 'package:quranapplication/recite/speech_model.dart';
 import 'package:quranapplication/recite/voice_search.dart';
 import 'package:quranapplication/recite/voice_search_screen.dart';
@@ -291,6 +292,73 @@ void main() {
       await tester.pump();
       expect(find.textContaining('الآيات من 1 إلى 6'), findsOneWidget);
       expect(sent, hasLength(1));
+    });
+  });
+
+  group('The recitation screen', () {
+    Future<MistakeLog> open(WidgetTester tester, {int surah = 112}) async {
+      tester.view.physicalSize = const Size(900, 2800);
+      tester.view.devicePixelRatio = 1.5;
+      addTearDown(tester.view.reset);
+      await tester.runAsync(QuranSearch.load);
+      final log = MistakeLog(prefs);
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [ChangeNotifierProvider.value(value: log)],
+          child: MaterialApp(home: ReciteScreen(surah: surah)),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      return log;
+    }
+
+    Future<void> say(WidgetTester tester, String text) async {
+      await tester.enterText(find.byType(TextField), text);
+      await tester.tap(find.byIcon(Icons.send_rounded));
+      await tester.pump();
+    }
+
+    testWidgets('a click or a made-up word does not stop the recitation', (tester) async {
+      final log = await open(tester);
+      await say(tester, 'شكرا');
+      await say(tester, 'اشتركوا بالقناة');
+      expect(find.text('توقفتُ هنا'), findsNothing);
+      expect(log.isEmpty, isTrue);
+      // It carries on as if nothing was said.
+      await say(tester, quran.ayahsOfSurah(112).first.text);
+      expect(find.text('توقفتُ هنا'), findsNothing);
+      expect(find.textContaining('الآية 2 من 4'), findsOneWidget);
+    });
+
+    testWidgets('“I said it right” takes the stop and the mistake back, and goes on', (tester) async {
+      final log = await open(tester);
+      final ayahs = quran.ayahsOfSurah(112);
+      final words = ayahs.first.text.split(' ');
+      words[2] = 'خخخخخ';
+      await say(tester, words.join(' '));
+      expect(find.text('توقفتُ هنا'), findsOneWidget);
+      expect(log.total, 1);
+      await tester.ensureVisible(find.text('قلتُها صحيحة'));
+      await tester.tap(find.text('قلتُها صحيحة'));
+      await tester.pumpAndSettle();
+      expect(find.text('توقفتُ هنا'), findsNothing);
+      expect(log.isEmpty, isTrue, reason: 'the log takes it back too');
+      // The word counts as said: the rest of the surah finishes it with none.
+      await say(tester, [words[3], for (final a in ayahs.skip(1)) a.text].join(' '));
+      expect(find.text('ما شاء الله! أتممتَها بلا خطأ'), findsOneWidget);
+      expect(prefs.getInt('recite.falseStops'), 1);
+    });
+
+    testWidgets('the strictness is chosen in the settings and kept', (tester) async {
+      await open(tester);
+      await tester.tap(find.byTooltip('إعدادات التسميع'));
+      await tester.pumpAndSettle();
+      expect(find.text('حساسية الخطأ'), findsOneWidget);
+      await tester.tap(find.text('دقيق'));
+      await tester.pumpAndSettle();
+      expect(prefs.getInt('recite.level'), 2);
+      expect(find.textContaining('حرفية'), findsOneWidget);
     });
   });
 }

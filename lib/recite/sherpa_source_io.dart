@@ -104,6 +104,8 @@ class SherpaSpeechSource implements SpeechSource {
         throw 'لم يُسمح باستخدام الميكروفون. فعّله من إعدادات التطبيق.';
       }
       await _spawn();
+      // The first moments hold the tap on the button: not speech.
+      _worker?.send('begin');
       final stream = await _recorder.startStream(
         const RecordConfig(
           encoder: AudioEncoder.pcm16bits,
@@ -172,7 +174,7 @@ void _work(List<Object> args) {
           model: paths.vad,
           threshold: 0.4,
           minSilenceDuration: 0.45,
-          minSpeechDuration: 0.15,
+          minSpeechDuration: 0.25,
           maxSpeechDuration: 20,
         ),
         sampleRate: _rate,
@@ -223,12 +225,17 @@ void _work(List<Object> args) {
   // the pause that ends it.
   var phrase = <double>[];
   var sinceGuess = 0;
+  // Samples still to throw away at the start of a listening.
+  var skip = 0;
 
   void sendFinals() {
     final v = vad!;
     while (!v.isEmpty()) {
-      final text = decode(v.front().samples);
+      final segment = v.front().samples;
       v.pop();
+      // A third of a second or less is a click, not a word.
+      if (segment.length < 0.35 * _rate) continue;
+      final text = decode(segment);
       out.send(['text', text, true]);
       phrase = [];
       sinceGuess = 0;
@@ -259,7 +266,16 @@ void _work(List<Object> args) {
         for (var i = 0; i < count; i++) {
           samples[i] = view.getInt16(i * 2, Endian.little) / 32768.0;
         }
-        hear(samples);
+        if (skip > 0) {
+          final drop = skip < count ? skip : count;
+          skip -= drop;
+          if (drop == count) return;
+          hear(Float32List.sublistView(samples, drop));
+        } else {
+          hear(samples);
+        }
+      } else if (message == 'begin') {
+        skip = (0.4 * _rate).toInt();
       } else if (message == 'flush') {
         vad!.flush();
         sendFinals();
