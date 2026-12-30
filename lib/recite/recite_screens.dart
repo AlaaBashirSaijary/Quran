@@ -212,6 +212,8 @@ class _ReciteScreenState extends State<ReciteScreen> {
   final _box = TextEditingController();
   final _scroll = ScrollController();
   final _keys = <int, GlobalKey>{};
+  final _wordKey = GlobalKey();
+  var _lastFollow = '';
   ReciteSession? _session;
   List<Ayah> _ayahs = const [];
   int _logged = 0;
@@ -223,7 +225,6 @@ class _ReciteScreenState extends State<ReciteScreen> {
   String? _problem;
   String _note = '';
   int _tentative = 0;
-  int _lastAyah = -1;
   StreamSubscription<SpeechResult>? _sub;
   StreamSubscription<String>? _notes;
 
@@ -316,6 +317,17 @@ class _ReciteScreenState extends State<ReciteScreen> {
     }
   }
 
+  /// A tap on a word: go on from it. The words before count as said.
+  void _jumpTo(int index) {
+    final session = _session!;
+    final wasPending = session.pending != null;
+    session.jumpTo(index);
+    _tentative = 0;
+    setState(() {});
+    // A stop had ended the listening: it starts again from the chosen word.
+    if (wasPending && !_source.typed && !_listening) _toggleMic();
+  }
+
   /// The reciter says the app was wrong: the mistake is taken back (from the
   /// log too), the word counts, and listening goes on.
   Future<void> _dismiss() async {
@@ -363,7 +375,7 @@ class _ReciteScreenState extends State<ReciteScreen> {
     _session = ReciteSession(reciteWords(_ayahs), basmala: basmala, level: _level);
     _logged = 0;
     _notifiedFinish = false;
-    _lastAyah = -1;
+    _lastFollow = '';
   }
 
   void _send() {
@@ -383,14 +395,33 @@ class _ReciteScreenState extends State<ReciteScreen> {
     return i < 0 ? 0 : i;
   }
 
-  /// Keeps the ayah being recited in view.
-  void _follow(int ayah) {
-    if (ayah == _lastAyah) return;
-    _lastAyah = ayah;
+  /// Keeps the word to say now in view, in the upper part of the list (above
+  /// the panel at the bottom), however long the ayah it is in. It scrolls
+  /// only when the word is near the edges, so the text does not keep moving.
+  void _follow(ReciteSession session, int ayah) {
+    final signature = '${session.position}:${session.pending != null}:${session.finished}';
+    if (signature == _lastFollow) return;
+    _lastFollow = signature;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final ctx = _keys[ayah]?.currentContext;
-      if (ctx != null && mounted) {
-        Scrollable.ensureVisible(ctx, alignment: 0.2, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+      if (!mounted) return;
+      final word = _wordKey.currentContext;
+      if (word == null) {
+        // The ayah is not drawn yet (a jump): bring it into view first.
+        final ctx = _keys[ayah]?.currentContext;
+        if (ctx != null) {
+          Scrollable.ensureVisible(ctx, alignment: 0.2, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+        }
+        return;
+      }
+      final box = word.findRenderObject();
+      final scrollable = Scrollable.maybeOf(word);
+      if (box is! RenderBox || scrollable == null || !box.hasSize) return;
+      final viewport = scrollable.context.findRenderObject();
+      if (viewport is! RenderBox) return;
+      final top = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
+      final height = viewport.size.height;
+      if (top < height * 0.05 || top + box.size.height > height * 0.75) {
+        Scrollable.ensureVisible(word, alignment: 0.3, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
       }
     });
   }
@@ -476,7 +507,7 @@ class _ReciteScreenState extends State<ReciteScreen> {
           if (_session == null) _begin(quran);
           final session = _session!;
           final current = _currentAyah(session);
-          _follow(current);
+          _follow(session, current);
           return Column(
             children: [
               _Header(
@@ -576,40 +607,56 @@ class _ReciteScreenState extends State<ReciteScreen> {
     );
   }
 
-  /// An ayah as running text: the words said right in green, the one to say
-  /// now in gold, the stopping word in red, and the rest shown (text in
-  /// front) or as blanks of the same length (from memory).
+  /// An ayah as running text, word by word: the words said right in green,
+  /// the one to say now in gold, the stopping word in red, and the rest
+  /// shown (text in front) or as blanks of the same length (from memory).
+  /// A tap on a word goes on from it.
   Widget _ayah(Ayah ayah, ReciteSession session, bool isCurrent, ColorScheme colorScheme) {
     final start = session.words.indexWhere((w) => w.surah == ayah.surah && w.ayah == ayah.number);
-    final spans = <InlineSpan>[];
+    const font = TextStyle(fontFamily: AppTheme.secondaryFontFamily, fontSize: 30, height: 2.0);
+    final words = <Widget>[];
     for (var i = start; i < session.words.length && session.words[i].surah == ayah.surah && session.words[i].ayah == ayah.number; i++) {
       final word = session.words[i];
-      TextStyle? style;
-      String text = word.text;
+      Color? color;
+      Color? background;
+      FontWeight? weight;
+      TextDecoration? decoration;
+      var text = word.text;
       if (i < session.position) {
-        style = TextStyle(color: colorScheme.primary);
+        color = colorScheme.primary;
       } else if (i == session.position && session.pending != null) {
-        style = const TextStyle(
-          color: Color(0xFFE5484D),
-          fontWeight: FontWeight.bold,
-          decoration: TextDecoration.underline,
-        );
+        color = const Color(0xFFE5484D);
+        weight = FontWeight.bold;
+        decoration = TextDecoration.underline;
       } else if (i == session.position) {
-        style = _reveal
-            ? TextStyle(color: colorScheme.onSurface, fontWeight: FontWeight.bold, backgroundColor: colorScheme.gold.withValues(alpha: 0.28))
-            : TextStyle(color: colorScheme.gold, backgroundColor: colorScheme.gold.withValues(alpha: 0.18));
+        background = colorScheme.gold.withValues(alpha: _reveal ? 0.28 : 0.18);
+        color = _reveal ? colorScheme.onSurface : colorScheme.gold;
+        weight = _reveal ? FontWeight.bold : null;
         if (!_reveal) text = _blank(word.norm);
       } else if (i < _tentative && session.pending == null) {
-        style = TextStyle(color: colorScheme.primary.withValues(alpha: 0.55));
+        color = colorScheme.primary.withValues(alpha: 0.55);
       } else if (_reveal) {
-        style = TextStyle(color: colorScheme.pageNumber);
+        color = colorScheme.pageNumber;
       } else {
-        style = TextStyle(color: colorScheme.pageNumber.withValues(alpha: 0.55));
+        color = colorScheme.pageNumber.withValues(alpha: 0.55);
         text = _blank(word.norm);
       }
-      spans.add(TextSpan(text: '$text ', style: style));
+      final index = i;
+      words.add(
+        GestureDetector(
+          key: i == session.position ? _wordKey : null,
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _jumpTo(index),
+          child: Container(
+            key: i == session.position ? const ValueKey('word-now') : null,
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            decoration: background == null ? null : BoxDecoration(color: background, borderRadius: BorderRadius.circular(8)),
+            child: Text(text, style: font.copyWith(color: color, fontWeight: weight, decoration: decoration)),
+          ),
+        ),
+      );
     }
-    spans.add(TextSpan(text: '﴿${ayah.number}﴾', style: TextStyle(color: colorScheme.gold, fontSize: 20)));
+    words.add(Text('﴿${ayah.number}﴾', style: font.copyWith(color: colorScheme.gold, fontSize: 20)));
     final heading = widget.page != null && ayah.number == 1
         ? Padding(
             padding: const EdgeInsets.only(top: 8, bottom: 4),
@@ -621,18 +668,20 @@ class _ReciteScreenState extends State<ReciteScreen> {
           )
         : null;
     final body = Container(
+      width: double.infinity,
       margin: const EdgeInsets.symmetric(vertical: 3),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
         color: isCurrent ? colorScheme.gold.withValues(alpha: 0.10) : null,
         borderRadius: BorderRadius.circular(14),
         border: isCurrent ? Border.all(color: colorScheme.gold.withValues(alpha: 0.35)) : null,
       ),
-      child: Text.rich(
-        TextSpan(children: spans),
-        textAlign: TextAlign.center,
+      child: Wrap(
         textDirection: TextDirection.rtl,
-        style: const TextStyle(fontFamily: AppTheme.secondaryFontFamily, fontSize: 30, height: 2.1),
+        alignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 2,
+        children: words,
       ),
     );
     return heading == null ? body : Column(children: [heading, body]);

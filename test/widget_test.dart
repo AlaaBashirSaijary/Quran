@@ -2725,6 +2725,21 @@ void main() {
       }
     });
 
+    test('a tap on a word clears a stop and goes on from that word', () {
+      final s = session(114);
+      final all = said(114);
+      s.hear([...all.sublist(0, 2), 'خخخخ', ...all.sublist(3, 6)], isFinal: true);
+      expect(s.pending, isNotNull);
+      s.jumpTo(7);
+      expect(s.pending, isNull);
+      expect(s.position, 7);
+      s.hear(all.sublist(7, 10), isFinal: true);
+      expect(s.position, 10);
+      expect(s.mistakes.length, 1, reason: 'the mistake already made stays');
+      s.jumpTo(999);
+      expect(s.finished, isTrue);
+    });
+
     test('the reciter can say the app was wrong: the mistake goes and the word counts', () {
       final s = session(114);
       final all = said(114);
